@@ -254,6 +254,34 @@ class WizardFlowTests(OnboardingTestBase):
         for key in ('breakfast', 'lunch', 'dinner'):
             self.assertRegex(page, rf'type="checkbox" name="planned_meals" value="{key}"[^>]*checked')
 
+    def test_a_malformed_draft_never_breaks_the_review_page(self):
+        # Regression (PR #71 review): the review page converted session values with int() and Decimal() before
+        # validating them, so a malformed draft raised a 500 on GET.
+        cases = [
+            ('height_inches', 'tall', 'body'),
+            ('weekly_food_budget', 'lots', 'food'),
+            ('equipment', 'dumbbells', 'equipment'),  # a string where a list belongs
+            ('goal', ['build_muscle'], 'goal'),  # a list where a string belongs
+        ]
+        for field, bad_value, step in cases:
+            with self.subTest(field=field):
+                self.client.logout()
+                user = self.make_user(f'tamper-{field}')
+                self.log_in_as(user)
+                self.answer_steps()
+                session = self.client.session
+                draft = session[SESSION_KEY]
+                draft['answers'][field] = bad_value
+                session[SESSION_KEY] = draft
+                session.save()
+
+                response = self.client.get(reverse('onboarding_review'), follow=True)
+
+                self.assertRedirects(response, self.step_url(step))
+                self.assertContains(response, 'Please answer this question again.')
+                self.assertNotIn(field, self.client.session[SESSION_KEY]['answers'])
+                self.assertFalse(UserProfile.objects.get(user=user).onboarding_completed)
+
     def test_a_tampered_session_is_sent_back_to_the_broken_question(self):
         user = self.make_user()
         self.log_in_as(user)

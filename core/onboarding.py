@@ -180,24 +180,25 @@ def step_for_field(name) -> Step:
     return next((step for step in STEPS if name in step.fields), STEPS[0])
 
 
-def review_rows(draft) -> list[dict[str, Any]]:
-    """One row per step for the review screen, with the answers in words."""
+def review_rows(cleaned: dict[str, Any]) -> list[dict[str, Any]]:
+    """One row per step for the review screen, in words.
+
+    Takes `OnboardingForm.cleaned_data`, never the raw session draft, so a malformed answer can't break the page.
+    """
     form = OnboardingForm()
-    answers = draft['answers']
 
     def label(field, key):
         return dict(form.fields[field].choices).get(key, key)  # type: ignore[attr-defined]
 
-    height = int(answers['height_inches'])
-    feet, inches = divmod(height, 12)
+    feet, inches = divmod(cleaned['height_inches'], 12)
     values = {
-        'goal': [label('goal', answers['goal'])],
-        'body': [f'{feet} ft {inches} in', f'{answers["weight"]} lb'],
-        'experience': [label('experience_level', answers['experience_level'])],
-        'equipment': [label('equipment', key) for key in answers['equipment']],
+        'goal': [label('goal', cleaned['goal'])],
+        'body': [f'{feet} ft {inches} in', f'{cleaned["weight"]} lb'],
+        'experience': [label('experience_level', cleaned['experience_level'])],
+        'equipment': [label('equipment', key) for key in cleaned['equipment']],
         'food': [
-            f'${Decimal(answers["weekly_food_budget"]):.2f} a week',
-            ', '.join(str(label('planned_meals', key)) for key in answers['planned_meals']),
+            f'${cleaned["weekly_food_budget"]:.2f} a week',
+            ', '.join(str(label('planned_meals', key)) for key in cleaned['planned_meals']),
         ],
     }
     return [{'step': step, 'values': values[step.slug]} for step in STEPS]
