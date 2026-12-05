@@ -1,11 +1,212 @@
 {% extends "core/base.html" %}
+{% load workouts %}
 {% block title %}Dashboard | FitPro{% endblock %}
 {% block body %}
-  <div class="card">
-    <h1 class="card__title">Dashboard</h1>
-    <p class="card__subtitle">Welcome, {{ user.username }}</p>
-    <h2>Your profile summary</h2>
-    <dl class="data-list">
+<div class="container stack--lg">
+
+  <section class="card card--wide card--tinted dash-hero" aria-labelledby="dash-heading">
+    <div class="dash-hero__text">
+      <p class="eyebrow">{{ today|date:"l, F j" }}</p>
+      <h1 id="dash-heading" class="dash-hero__title">{{ greeting }}, {{ user.username }}</h1>
+      <p class="hero__lede mb-0">{{ encouragement }}</p>
+    </div>
+    <div class="dash-hero__action">
+      {% if active %}
+        <a class="btn btn--primary btn--lg" href="{% url 'workout_session' active.pk %}">Resume {{ active.name }}</a>
+      {% elif today_plan %}
+        <form method="post" action="{% url 'workout_start_today' %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn--primary btn--lg">Start today's workout</button>
+        </form>
+        <p class="text-sm text-muted mb-0">{{ today_plan.name }} · {{ today_plan.exercises|length }} exercise{{ today_plan.exercises|length|pluralize }}</p>
+      {% else %}
+        <a class="btn btn--primary btn--lg" href="{% url 'workouts' %}">Start a workout</a>
+      {% endif %}
+    </div>
+  </section>
+
+  {% if not has_history %}
+    <section class="empty-state" aria-labelledby="first-heading">
+      <span class="icon-badge" aria-hidden="true">🏁</span>
+      <h2 id="first-heading" class="mb-0">Complete your first workout</h2>
+      <p>Log a workout and this dashboard starts tracking your week, your streak, the weight you move, and your personal bests.</p>
+      <div class="cluster cluster--center">
+        <a class="btn btn--primary" href="{% url 'workouts' %}">Log your first workout</a>
+        <a class="btn btn--secondary" href="{% url 'this_week' %}">See this week's plan</a>
+      </div>
+    </section>
+  {% endif %}
+
+  <div class="dash-grid">
+    <section class="card dash-card" aria-labelledby="week-heading">
+      <h2 id="week-heading" class="dash-card__title">This week</h2>
+      <p class="dash-week__figure"><span class="hero-figure">{{ week.completed }}</span> <span class="dash-week__of">of {{ week.planned }}</span></p>
+      <p class="dash-week__caption" id="week-caption">{{ week.completed }} of {{ week.planned }} workouts completed</p>
+      <progress class="progress" max="{{ week.planned|default:1 }}" value="{% if week.completed > week.planned %}{{ week.planned }}{% else %}{{ week.completed }}{% endif %}" aria-labelledby="week-caption"></progress>
+      <ol class="week-dots" aria-label="Days this week">
+        {% for day in week.days %}
+          <li class="week-dot{% if day.trained %} week-dot--done{% elif day.planned %} week-dot--planned{% endif %}{% if forloop.counter0 == today_index %} week-dot--today{% endif %}">
+            <span aria-hidden="true">{% if day.trained %}✓{% else %}{{ day.letter }}{% endif %}</span>
+            <span class="visually-hidden">{{ day.name }}{% if forloop.counter0 == today_index %} (today){% endif %}: {% if day.trained %}trained{% elif day.planned %}planned{% else %}rest{% endif %}</span>
+          </li>
+        {% endfor %}
+      </ol>
+      <p class="text-sm text-muted mb-0">Ticks are days you trained; outlined days are planned.</p>
+    </section>
+
+    <section class="card dash-card" aria-labelledby="stats-heading">
+      <h2 id="stats-heading" class="dash-card__title">Your numbers</h2>
+      <dl class="stat-grid">
+        <div class="stat-card">
+          <dt>Week streak</dt>
+          <dd><span class="stat-card__value">{{ streak }}</span> week{{ streak|pluralize }}</dd>
+          <dd class="stat-card__note">{% if streak >= 2 %}In a row. Don't break the chain!{% elif streak == 1 %}Train next week to start a streak.{% else %}Train this week to start one.{% endif %}</dd>
+        </div>
+        <div class="stat-card">
+          <dt>Volume this week</dt>
+          <dd><span class="stat-card__value">{{ this_volume|pounds }}</span> lb</dd>
+          <dd class="stat-card__note">
+            {% if change is None %}Pounds lifted: weight × reps.
+            {% elif change > 0 %}<span class="trend trend--up"><span aria-hidden="true">▲</span> Up {{ change }}%</span> on last week
+            {% elif change < 0 %}<span class="trend trend--down"><span aria-hidden="true">▼</span> Down {{ change_abs }}%</span> on last week
+            {% else %}Same as last week{% endif %}
+          </dd>
+        </div>
+        <div class="stat-card">
+          <dt>Workouts logged</dt>
+          <dd><span class="stat-card__value">{{ totals.workouts }}</span></dd>
+          <dd class="stat-card__note">{{ totals.sets }} set{{ totals.sets|pluralize }} in total</dd>
+        </div>
+        <div class="stat-card">
+          <dt>Total lifted</dt>
+          <dd><span class="stat-card__value">{{ totals.volume|pounds }}</span> lb</dd>
+          <dd class="stat-card__note">across {{ totals.exercises }} exercise{{ totals.exercises|pluralize }}</dd>
+        </div>
+      </dl>
+    </section>
+  </div>
+
+  <section class="card card--wide" aria-labelledby="volume-heading">
+    <div class="cluster cluster--between">
+      <div>
+        <h2 id="volume-heading" class="dash-card__title mb-0">Weekly volume</h2>
+        <p class="text-muted text-sm mb-0">Pounds lifted each week (weight × reps of completed sets), last {{ chart.bars|length }} weeks.</p>
+      </div>
+      <a class="btn btn--ghost btn--sm" href="{% url 'workout_history' %}">Workout history</a>
+    </div>
+    <figure class="chart">
+      <svg class="chart__svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="group" aria-labelledby="volume-heading" focusable="false">
+        {% for tick in chart.ticks %}
+          <line class="chart__grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}"></line>
+          <text class="chart__axis" x="{{ chart.axis_x }}" y="{{ tick.y }}" dy="0.32em" text-anchor="end" aria-hidden="true">{{ tick.value|pounds }}</text>
+        {% endfor %}
+        <line class="chart__baseline" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ chart.baseline }}" y2="{{ chart.baseline }}"></line>
+        {% for bar in chart.bars %}
+          <g class="chart__mark{% if bar.point.is_current %} chart__mark--current{% endif %}" tabindex="0" role="img"
+             aria-label="{{ bar.point.label }}: {{ bar.point.volume|pounds }} pounds, {{ bar.point.workouts }} workout{{ bar.point.workouts|pluralize }}">
+            <title>{{ bar.point.label }}: {{ bar.point.volume|pounds }} lb · {{ bar.point.workouts }} workout{{ bar.point.workouts|pluralize }}</title>
+            {# A hit area the full height of the plot, bigger than the bar, for hover and touch. #}
+            <rect class="chart__hit" x="{{ bar.x }}" y="0" width="{{ bar.w }}" height="{{ chart.baseline }}"></rect>
+            {% if bar.path %}<path class="chart__bar" d="{{ bar.path }}"></path>{% endif %}
+            {% if bar.point.is_current and bar.point.volume %}
+              <text class="chart__value" x="{{ bar.cx }}" y="{{ bar.value_y }}" text-anchor="middle" aria-hidden="true">{{ bar.point.volume|pounds }}</text>
+            {% endif %}
+            <text class="chart__axis{% if bar.point.is_current %} chart__axis--current{% endif %}" x="{{ bar.cx }}" y="{{ chart.label_y }}" text-anchor="middle" aria-hidden="true">{{ bar.point.label }}</text>
+          </g>
+        {% endfor %}
+      </svg>
+      {% if not has_history %}<figcaption class="text-muted text-sm">Your weeks fill in here as you log workouts.</figcaption>{% endif %}
+    </figure>
+    <details class="disclosure mt-4">
+      <summary class="disclosure__summary">Show as a table</summary>
+      <div class="disclosure__body table-scroll" role="region" aria-label="Weekly volume table" tabindex="0">
+        <table class="data-table">
+          <thead><tr><th scope="col">Week of</th><th scope="col" class="data-table__num">Workouts</th><th scope="col" class="data-table__num">Volume (lb)</th></tr></thead>
+          <tbody>
+            {% for point in points %}
+              <tr><th scope="row">{{ point.week_start|date:"M j" }}{% if point.is_current %} (this week){% endif %}</th><td class="data-table__num">{{ point.workouts }}</td><td class="data-table__num">{{ point.volume|pounds }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <div class="dash-grid">
+    <section class="card dash-card" aria-labelledby="records-heading">
+      <h2 id="records-heading" class="dash-card__title">Personal bests</h2>
+      {% if records %}
+        <ol class="record-list">
+          {% for record in records %}
+            <li class="record">
+              <span class="record__name">{{ record.exercise }}{% if record.is_new %} <span class="badge badge--new">New</span>{% endif %}</span>
+              <span class="record__value">{{ record.weight|weight }} lb × {{ record.reps }}</span>
+              <span class="record__date">{{ record.achieved_on|date:"M j" }}</span>
+            </li>
+          {% endfor %}
+        </ol>
+      {% else %}
+        <p class="text-muted mb-0">Your heaviest set of each exercise shows up here once you log weights.</p>
+      {% endif %}
+    </section>
+
+    <section class="card dash-card" aria-labelledby="recent-heading">
+      <div class="cluster cluster--between">
+        <h2 id="recent-heading" class="dash-card__title mb-0">Recent workouts</h2>
+        {% if recent %}<a class="btn btn--ghost btn--sm" href="{% url 'workout_history' %}">All</a>{% endif %}
+      </div>
+      {% if recent %}
+        <ul class="session-list mt-3">
+          {% for session, summary in recent %}{% include "workouts/_session_card.html" %}{% endfor %}
+        </ul>
+      {% else %}
+        <p class="text-muted mb-0 mt-3">Nothing logged yet.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="stack" aria-labelledby="apps-heading">
+    <h2 id="apps-heading">Your FitPro</h2>
+    <ul class="grid-auto stagger">
+      <li><a class="card card--interactive feature-card" href="{% url 'workouts' %}">
+        <span class="icon-badge" aria-hidden="true">🏋️</span>
+        <h3>Workouts</h3>
+        <p>{% if active %}A workout is in progress.{% else %}Log a workout, start a template, or create your own exercises.{% endif %}</p>
+      </a></li>
+      <li><a class="card card--interactive feature-card" href="{% url 'this_week' %}">
+        <span class="icon-badge icon-badge--accent" aria-hidden="true">📅</span>
+        <h3>This week's plan</h3>
+        <p>{% if week.planned %}{{ week.planned }} training day{{ week.planned|pluralize }} this week{% if split_label %}, {{ split_label }}{% endif %}.{% else %}Your workouts for the week.{% endif %}</p>
+      </a></li>
+      <li><a class="card card--interactive feature-card" href="{% url 'meal_plan' %}">
+        <span class="icon-badge icon-badge--warm" aria-hidden="true">🥗</span>
+        <h3>Meal plan</h3>
+        <p>{{ profile.meal_labels|join:", " }} for the week, on a ${{ profile.weekly_food_budget|floatformat:0 }} budget.</p>
+      </a></li>
+      <li><a class="card card--interactive feature-card" href="{% url 'grocery_list' %}">
+        <span class="icon-badge" aria-hidden="true">🛒</span>
+        <h3>Grocery list</h3>
+        <p>Everything the week's meals need, combined, with prices.</p>
+      </a></li>
+      <li><a class="card card--interactive feature-card" href="{% url 'nutrition' %}">
+        <span class="icon-badge icon-badge--accent" aria-hidden="true">🔥</span>
+        <h3>Nutrition</h3>
+        <p>{% if macros %}{{ macros.calories }} kcal and {{ macros.protein }} g protein a day.{% else %}Your daily calorie and macro targets.{% endif %}</p>
+      </a></li>
+      <li><a class="card card--interactive feature-card" href="{% url 'user_profile' %}">
+        <span class="icon-badge icon-badge--warm" aria-hidden="true">👤</span>
+        <h3>Profile and music</h3>
+        <p>Edit your settings, redo onboarding, or link Spotify for workout music.</p>
+      </a></li>
+    </ul>
+  </section>
+
+  <section class="card card--wide" aria-labelledby="profile-heading">
+    <div class="cluster cluster--between">
+      <h2 id="profile-heading" class="dash-card__title mb-0">Your profile summary</h2>
+      <a class="btn btn--ghost btn--sm" href="{% url 'edit_profile' %}">Edit settings</a>
+    </div>
+    <dl class="data-list mt-4">
       <dt>Goal</dt><dd><span class="badge">{{ profile.get_goal_display }}</span></dd>
       <dt>Height</dt><dd>{{ profile.height_inches }} in</dd>
       <dt>Weight</dt><dd>{{ profile.weight|floatformat:"-2" }} lb</dd>
@@ -14,11 +215,6 @@
       <dt>Meals planned</dt><dd>{{ profile.meal_labels|join:", " }}</dd>
       <dt>Available equipment</dt><dd>{{ profile.equipment_labels|join:", " }}</dd>
     </dl>
-    <div class="cluster mt-5">
-      <a class="btn btn--primary" href="{% url 'meal_plan' %}">View meal plan</a>
-      <a class="btn btn--secondary" href="{% url 'this_week' %}">This Week</a>
-      <a class="btn btn--secondary" href="{% url 'nutrition' %}">Nutrition</a>
-      <a class="btn btn--ghost" href="{% url 'edit_profile' %}">Edit settings</a>
-    </div>
-  </div>
+  </section>
+</div>
 {% endblock %}

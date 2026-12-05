@@ -2675,6 +2675,148 @@ button.picker-item:hover { background: var(--color-surface-raised); border-color
   border-radius: var(--radius-pill);
 }
 
+/* Progress dashboard (story D-10). */
+.dash-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.dash-hero__text { flex: 1 1 20rem; }
+.dash-hero__title { font-size: clamp(1.75rem, 5vw, 2.5rem); margin-bottom: var(--space-2); }
+.dash-hero__action { display: grid; gap: var(--space-2); justify-items: start; }
+.dash-hero__action form { margin: 0; }
+
+/* Two cards side by side on wide screens, stacked on phones. */
+.dash-grid {
+  display: grid;
+  gap: var(--space-5);
+}
+
+@media (min-width: 52rem) {
+  .dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.dash-card { max-width: none; margin: 0; }
+.dash-card__title { font-size: var(--text-xl); }
+
+.dash-week__figure { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; }
+.dash-week__of { font-size: var(--text-xl); font-weight: 700; color: var(--color-text-muted); }
+.dash-week__caption { margin: var(--space-1) 0 var(--space-3); font-weight: 650; }
+
+/* Days of the week: a tick and a filled circle for days trained, an outline for planned days, a plain letter for rest.
+   Each says its state in hidden text too, so it never relies on colour. */
+.week-dots {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-4) 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.week-dot {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  max-width: 2.75rem;
+  width: 100%;
+  justify-self: center;
+  font-weight: 800;
+  color: var(--color-text-muted);
+  background: var(--color-surface-raised);
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+
+.week-dot--planned { color: var(--color-text); border: 2px dashed var(--color-border-strong); background: transparent; }
+
+.week-dot--done {
+  color: var(--color-on-brand);
+  background: var(--gradient-accent);
+  border-color: transparent;
+}
+
+.week-dot--today { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+
+/* Headline numbers in a 2 x 2 grid. */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.stat-card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  background: var(--color-surface-raised);
+  border-radius: var(--radius);
+}
+
+.stat-card dt { color: var(--color-text-muted); font-size: var(--text-sm); font-weight: 650; }
+.stat-card dd { margin: 0; font-weight: 650; }
+.stat-card__value { font-size: var(--text-2xl); font-weight: 850; letter-spacing: var(--tracking-tight); font-variant-numeric: tabular-nums; }
+.stat-card__note { color: var(--color-text-muted); font-size: var(--text-sm); font-weight: 500; }
+
+@media (max-width: 22rem) {
+  .stat-grid { grid-template-columns: 1fr; }
+}
+
+/* Up or down, in words and an arrow; the colour only reinforces it. */
+.trend { font-weight: 750; }
+.trend--up { color: var(--color-success); }
+.trend--down { color: var(--color-danger); }
+
+/* Weekly volume chart: one series in the primary colour (>= 3:1 on the card in both modes), bars on the baseline
+   with rounded tops, recessive grid and axis text. Every bar is focusable and has a tooltip (<title>), and the same
+   numbers are in the table under it. */
+.chart { margin: var(--space-4) 0 0; }
+.chart__svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart__grid { stroke: var(--color-border); stroke-width: 1; }
+.chart__baseline { stroke: var(--color-border-strong); stroke-width: 1; }
+.chart__axis { fill: var(--color-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart__axis--current { fill: var(--color-text); font-weight: 750; }
+.chart__value { fill: var(--color-text); font-size: 12px; font-weight: 750; }
+.chart__bar { fill: var(--color-primary); }
+.chart__hit { fill: transparent; }
+.chart__mark { cursor: default; outline: none; }
+.chart__mark:hover .chart__hit,
+.chart__mark:focus-visible .chart__hit { fill: var(--color-surface-raised); }
+.chart__mark:focus-visible .chart__hit { stroke: var(--color-focus); stroke-width: 3; }
+
+/* Personal bests. */
+.record-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-sm);
+}
+
+.record__name { font-weight: 700; }
+.record__value { font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+.record__date { grid-column: 1 / -1; color: var(--color-text-muted); font-size: var(--text-sm); }
+
+.badge--new { color: var(--color-on-brand); background: var(--gradient-warm); border-color: transparent; }
+
+/* Feature cards that are links (dashboard "Your FitPro"). */
+a.feature-card { display: block; height: 100%; }
+a.feature-card h3 { text-decoration: underline; text-underline-offset: 0.2em; }
+
 /* 5. Utilities ----------------------------------------------------------------------------- */
 
 .text-muted { color: var(--color-text-muted); }
@@ -2751,6 +2893,9 @@ button.picker-item:hover { background: var(--color-surface-raised); border-color
   .picker-item,
   .filter-chip { transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease; }
   .dialog[open] { animation: rise var(--duration) var(--ease-out) backwards; }
+  .chart__hit { transition: fill var(--duration-fast) ease; }
+  .chart__bar { animation: grow var(--duration-slow) var(--ease-out) backwards; transform-box: fill-box; transform-origin: bottom; }
+  .week-dot--done { animation: pop var(--duration) var(--ease-spring) backwards; }
 
   /* Entrance: cards, heroes and messages rise into place once, when the page loads. */
   .card,
@@ -2806,6 +2951,11 @@ button.picker-item:hover { background: var(--color-surface-raised); border-color
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 
+@keyframes grow {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
 @keyframes pop {
   0% { transform: scale(0.85); }
   60% { transform: scale(1.12); }
@@ -2849,7 +2999,12 @@ button.picker-item:hover { background: var(--color-surface-raised); border-color
   .set-check__box,
   .filter-chip,
   .picker-item,
-  .rest-timer { border: 1px solid CanvasText; }
+  .rest-timer,
+  .week-dot,
+  .stat-card { border: 1px solid CanvasText; }
+
+  .chart__bar,
+  .week-dot--done { forced-color-adjust: none; fill: Highlight; background: Highlight; color: HighlightText; }
 
   .set-check > input:checked + .set-check__box,
   .filter-chip[aria-current="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }

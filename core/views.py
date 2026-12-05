@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from . import onboarding as wizard
@@ -162,13 +163,75 @@ def onboarding_cancel(request):
     return redirect('user_profile')
 
 
+def _greeting(now):
+    if now.hour < 12:
+        return 'Good morning'
+    return 'Good afternoon' if now.hour < 18 else 'Good evening'
+
+
+def _encouragement(week, has_history):
+    if not has_history:
+        return 'Your first workout is the hardest one. Let\u2019s get it logged.'
+    if week.planned and week.completed >= week.planned:
+        return 'You hit every planned workout this week. Outstanding!'
+    if week.completed:
+        left = week.planned - week.completed
+        return f'{left} workout{"s" if left != 1 else ""} to go this week. Keep it up!'
+    return 'A new week and a fresh start. Your first workout of the week is waiting.'
+
+
 @login_required
 def dashboard(request):
-    """Dashboard with the profile summary. Sends users who haven't onboarded back to the questionnaire."""
+    """The progress dashboard (story D-10, ADR-022): this week, weekly volume, streaks, bests, and every feature.
+
+    Sends users who haven't onboarded back to the questionnaire. Reads only saved data, never generating a plan.
+    """
+    from plans.generator import SPLIT_LABELS
+    from plans.models import WeeklyPlan
+    from workouts import services as workout_services
+    from workouts import stats
+    from workouts.models import WorkoutSession
+
     profile = _profile(request)
     if not profile.onboarding_completed:
         return redirect('onboarding')
-    return render(request, 'core/dashboard.html', {'profile': profile})
+    user = request.user
+    now = timezone.localtime()
+    today = now.date()
+    points = stats.weekly_volume(user, today)
+    week = stats.this_week(user, profile, today)
+    totals = stats.totals(user)
+    change = stats.change_percent(points[-1].volume, points[-2].volume)
+    plan = WeeklyPlan.objects.filter(user=user, week_start=stats.monday_of(today)).first()
+    plan_data = plan.data if plan else {}
+    today_day = (plan_data.get('days') or [{}] * 7)[today.weekday()] if plan_data.get('days') else {}
+    recent = WorkoutSession.objects.filter(user=user, finished_at__isnull=False)[:3]
+    return render(
+        request,
+        'core/dashboard.html',
+        {
+            'profile': profile,
+            'today': today,
+            'today_index': today.weekday(),
+            'greeting': _greeting(now),
+            'encouragement': _encouragement(week, totals['workouts'] > 0),
+            'has_history': totals['workouts'] > 0,
+            'week': week,
+            'streak': stats.week_streak(user, today),
+            'totals': totals,
+            'points': points,
+            'chart': stats.volume_chart(points),
+            'this_volume': points[-1].volume,
+            'change': change,
+            'change_abs': abs(change) if change is not None else None,
+            'records': stats.personal_records(user, today),
+            'recent': [(session, workout_services.session_summary(session)) for session in recent],
+            'active': workout_services.active_session(user),
+            'today_plan': today_day if today_day.get('exercises') else None,
+            'macros': plan_data.get('macros') or None,
+            'split_label': SPLIT_LABELS.get(plan_data.get('split', '')),
+        },
+    )
 
 
 @login_required
