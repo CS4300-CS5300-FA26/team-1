@@ -1,8 +1,16 @@
 {% with current=request.resolver_match.url_name %}
-<header class="site-header">
+<header class="site-header" data-site-header>
   <div class="site-header__inner">
-    <a class="site-header__brand" href="{% url 'home' %}">FitPro</a>
-    <nav aria-label="Main">
+    <a class="site-header__brand" href="{% url 'home' %}">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-6.6z"/></svg></span>
+      FitPro
+    </a>
+    {# theme.js shows this button on small screens and collapses the menu behind it; without JavaScript the menu just wraps. #}
+    <button type="button" class="btn btn--ghost btn--icon nav-toggle" aria-expanded="false" aria-controls="site-nav" data-nav-toggle hidden>
+      <span class="nav-toggle__bars" aria-hidden="true"></span>
+      <span class="visually-hidden">Menu</span>
+    </button>
+    <nav class="site-header__nav" id="site-nav" aria-label="Main">
       <ul class="site-nav">
         {% if user.is_authenticated %}
           <li><a class="site-nav__link" href="{% url 'dashboard' %}"{% if current == 'dashboard' %} aria-current="page"{% endif %}>Dashboard</a></li>

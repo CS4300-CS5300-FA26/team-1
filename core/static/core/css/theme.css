@@ -6,20 +6,27 @@
  * mode stay correct everywhere.
  *
  * Contents
- *   1. Design tokens (colours, spacing, type, radius) for light and dark mode
+ *   1. Design tokens (colours, gradients, spacing, type, radius, motion) for light and dark mode
  *   2. Base element styles
- *   3. Layout: .page, .container, .stack, .cluster
- *   4. Components: header, card, button, form, alert, data list, badge
+ *   3. Layout: .page, .container, .stack, .cluster, .grid-auto
+ *   4. Components: header, card, button, form, alert, data list, badge, and the rest
  *   5. Utilities
- *   6. Accessibility preferences (reduced motion, forced colours)
+ *   6. Motion (only when the user hasn't asked for reduced motion)
+ *   7. Accessibility preferences (reduced motion, forced colours)
  *
- * Accessibility (WCAG 2.2 AA):
- *   - Text colours are at least 4.5:1 against the surfaces they sit on, and large headings and
- *     UI boundaries (input borders, focus rings) are at least 3:1. Recheck the ratio if you
- *     change a token; don't pair tokens that aren't listed as pairs below.
+ * Accessibility (WCAG 2.2 AA, which includes every 2.1 AA criterion):
+ *   - Text colours are at least 4.5:1 against the surfaces they sit on, including every stop of
+ *     the gradients they sit on, and UI boundaries (input borders, focus rings) are at least
+ *     3:1. Recheck the ratio if you change a token; don't pair tokens that aren't listed as
+ *     pairs below. White text is only used on --gradient-brand, --gradient-accent and
+ *     --gradient-warm, whose every stop is >= 5:1 against white.
  *   - Every interactive element gets a visible :focus-visible ring (2.4.7, 2.4.11).
  *   - Buttons, inputs and checkboxes are at least 44px tall or have a 24px+ target (2.5.8).
  *   - Status is never shown by colour alone: alerts and errors also carry text.
+ *   - Motion: every animation and transform transition is inside
+ *     `@media (prefers-reduced-motion: no-preference)` (section 6), so people who ask for
+ *     reduced motion get none of it. Nothing loops forever except loading indicators, and
+ *     nothing moves for more than 5 seconds (2.2.2, 2.3.3).
  *
  * Dark mode follows the operating system (prefers-color-scheme). The header toggle overrides
  * it by setting data-theme="light" or "dark" on <html> (core/static/core/js/theme.js).
@@ -31,23 +38,30 @@
   color-scheme: light;
 
   /* Surfaces */
-  --color-bg: #f4f6f8;           /* page background */
-  --color-surface: #ffffff;      /* cards, inputs */
-  --color-surface-raised: #eef1f5; /* hover rows, code, subtle fills */
+  --color-bg: #f5f6fb;             /* page background */
+  --color-surface: #ffffff;        /* cards, inputs */
+  --color-surface-raised: #eef0f8; /* hover rows, code, subtle fills */
+  --color-surface-glass: rgb(255 255 255 / 0.92); /* sticky header over content */
 
-  /* Text (all >= 4.5:1 on --color-bg and --color-surface) */
-  --color-text: #1b1f24;
-  --color-text-muted: #4a5361;
+  /* Text (all >= 4.5:1 on --color-bg, --color-surface, --color-surface-raised and the page tints) */
+  --color-text: #141824;
+  --color-text-muted: #4b5468;
 
   /* Borders: --color-border is decorative; --color-border-strong outlines controls (>= 3:1) */
-  --color-border: #d5dae1;
-  --color-border-strong: #6b7280;
+  --color-border: #dde1ec;
+  --color-border-strong: #6b7385;
 
   /* Brand / interactive */
-  --color-primary: #1d4ed8;          /* links, primary buttons */
-  --color-primary-hover: #1e40af;
+  --color-primary: #4f46e5;          /* links, selected states */
+  --color-primary-hover: #4338ca;
+  --color-primary-soft: #eceafd;     /* tint behind selected choices; --color-text and --color-primary pass on it */
   --color-on-primary: #ffffff;       /* text on --color-primary */
-  --color-focus: #1d4ed8;
+  --color-on-brand: #ffffff;         /* text on --gradient-brand / --gradient-accent / --gradient-warm (both modes) */
+  --color-focus: #4f46e5;
+
+  /* Accent (progress, positive numbers): text >= 4.5:1 on --color-surface and --color-accent-bg */
+  --color-accent: #0f766e;
+  --color-accent-bg: #e3f5f1;
 
   /* Status: text colour, background tint, border. Text is >= 4.5:1 on its tint. */
   --color-danger: #b42318;
@@ -59,12 +73,12 @@
   --color-warning: #8a4b00;
   --color-warning-bg: #fff4e0;
   --color-warning-border: #e3b66d;
-  --color-info: #1e40af;
-  --color-info-bg: #e8eefc;
-  --color-info-border: #9db3ee;
+  --color-info: #3730a3;
+  --color-info-bg: #eceafd;
+  --color-info-border: #a5b4fc;
 
   /* Charts: meter tracks are a lighter step of their fill's hue. */
-  --color-meter-track: #d5e0fa;
+  --color-meter-track: #dcdcfb;
   --color-meter-track-danger: #f6d3cf;
 
   /* Food placeholder art (decorative; tints by course). */
@@ -76,18 +90,35 @@
   --color-food-main-accent: #8cc79c;
   --color-food-plate: #ffffff;
 
-  --shadow-card: 0 1px 3px rgb(16 24 40 / 0.1), 0 1px 2px rgb(16 24 40 / 0.06);
+  /* Gradients. Brand, accent and warm carry white text (--color-on-brand); the others are backgrounds
+     that only ever sit behind --color-text / --color-text-muted, which pass on their strongest tint. */
+  --gradient-brand: linear-gradient(135deg, #4f46e5 0%, #7c3aed 52%, #a21caf 100%);
+  --gradient-brand-hover: linear-gradient(135deg, #4338ca 0%, #6d28d9 52%, #86198f 100%);
+  --gradient-accent: linear-gradient(135deg, #0f766e 0%, #0e7490 100%);
+  --gradient-warm: linear-gradient(135deg, #c2410c 0%, #be123c 100%);
+  --gradient-text: linear-gradient(120deg, #4338ca 0%, #6d28d9 50%, #a21caf 100%);
+  --gradient-page:
+    radial-gradient(60rem 40rem at -10% -20%, rgb(99 102 241 / 0.16), transparent 60%),
+    radial-gradient(50rem 36rem at 110% -10%, rgb(217 70 239 / 0.12), transparent 55%);
+  --gradient-tint: linear-gradient(135deg, rgb(99 102 241 / 0.1) 0%, rgb(217 70 239 / 0.08) 100%);
+  --gradient-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.18), rgb(255 255 255 / 0));
+
+  --shadow-card: 0 1px 2px rgb(20 24 36 / 0.06), 0 10px 30px -14px rgb(55 48 163 / 0.22);
+  --shadow-raised: 0 2px 4px rgb(20 24 36 / 0.06), 0 18px 40px -16px rgb(55 48 163 / 0.32);
+  --shadow-glow: 0 10px 28px -10px rgb(124 58 237 / 0.6);
 
   /* Type */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --text-xs: 0.8125rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
   --text-lg: 1.125rem;
   --text-xl: 1.375rem;
-  --text-2xl: 1.75rem;
-  --text-display: clamp(2.25rem, 6vw, 3.25rem);
-  --leading: 1.55;
+  --text-2xl: 1.875rem;
+  --text-display: clamp(2.5rem, 7vw, 4rem);
+  --leading: 1.6;
+  --tracking-tight: -0.02em;
 
   /* Spacing scale */
   --space-1: 0.25rem;
@@ -97,32 +128,46 @@
   --space-5: 1.5rem;
   --space-6: 2rem;
   --space-7: 3rem;
+  --space-8: 4.5rem;
 
-  --radius-sm: 4px;
-  --radius: 8px;
+  --radius-sm: 10px;
+  --radius: 16px;
+  --radius-lg: 24px;
   --radius-pill: 999px;
 
+  /* Motion. Durations are only used inside section 6, so reduced-motion users never see them. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --duration-fast: 150ms;
+  --duration: 250ms;
+  --duration-slow: 520ms;
+
   --control-height: 2.75rem; /* 44px minimum target for buttons and inputs */
-  --content-width: 64rem;
-  --card-width: 30rem;
-  --card-width-narrow: 24rem;
+  --header-height: 4rem;
+  --content-width: 68rem;
+  --card-width: 32rem;
+  --card-width-narrow: 26rem;
 }
 
 /* Dark tokens: used when the OS prefers dark, unless the user picked light in the toggle. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --color-bg: #0f1419;
-    --color-surface: #1a2028;
-    --color-surface-raised: #232b35;
-    --color-text: #e7eaee;
-    --color-text-muted: #aab3bf;
-    --color-border: #313a46;
-    --color-border-strong: #8b95a3;
-    --color-primary: #8ab4ff;
-    --color-primary-hover: #b3ceff;
-    --color-on-primary: #0b1220;
-    --color-focus: #8ab4ff;
+    --color-bg: #0b0e17;
+    --color-surface: #151a27;
+    --color-surface-raised: #1e2535;
+    --color-surface-glass: rgb(11 14 23 / 0.9);
+    --color-text: #e9ecf5;
+    --color-text-muted: #a8b1c4;
+    --color-border: #2c3446;
+    --color-border-strong: #7d879c;
+    --color-primary: #a5b4fc;
+    --color-primary-hover: #c7d2fe;
+    --color-primary-soft: #1e1b4b;
+    --color-on-primary: #0b1020;
+    --color-focus: #a5b4fc;
+    --color-accent: #5eead4;
+    --color-accent-bg: #0f2a2a;
     --color-danger: #ff9b91;
     --color-danger-bg: #3a1714;
     --color-danger-border: #8f3a32;
@@ -132,10 +177,10 @@
     --color-warning: #ffc46b;
     --color-warning-bg: #352408;
     --color-warning-border: #8a6020;
-    --color-info: #a9c4ff;
-    --color-info-bg: #16233f;
-    --color-info-border: #3d5a99;
-    --color-meter-track: #2a3a5e;
+    --color-info: #c7d2fe;
+    --color-info-bg: #1e1b4b;
+    --color-info-border: #4f46e5;
+    --color-meter-track: #2a2f5e;
     --color-meter-track-danger: #4d2622;
     --color-food-breakfast-bg: #3b2b14;
     --color-food-breakfast-art: #f0a64a;
@@ -144,24 +189,36 @@
     --color-food-main-art: #6fcf8f;
     --color-food-main-accent: #2f6b43;
     --color-food-plate: #2b333d;
-    --shadow-card: 0 1px 3px rgb(0 0 0 / 0.5);
+    --gradient-text: linear-gradient(120deg, #a5b4fc 0%, #c4b5fd 50%, #f0abfc 100%);
+    --gradient-page:
+      radial-gradient(60rem 40rem at -10% -20%, rgb(99 102 241 / 0.22), transparent 60%),
+      radial-gradient(50rem 36rem at 110% -10%, rgb(217 70 239 / 0.16), transparent 55%);
+    --gradient-tint: linear-gradient(135deg, rgb(99 102 241 / 0.18) 0%, rgb(217 70 239 / 0.12) 100%);
+    --gradient-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0));
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.5), 0 14px 34px -16px rgb(0 0 0 / 0.8);
+    --shadow-raised: 0 2px 4px rgb(0 0 0 / 0.5), 0 20px 44px -16px rgb(0 0 0 / 0.9);
+    --shadow-glow: 0 10px 30px -10px rgb(139 92 246 / 0.55);
   }
 }
 
 /* Same dark tokens, chosen explicitly with the toggle. Keep in sync with the block above. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-bg: #0f1419;
-  --color-surface: #1a2028;
-  --color-surface-raised: #232b35;
-  --color-text: #e7eaee;
-  --color-text-muted: #aab3bf;
-  --color-border: #313a46;
-  --color-border-strong: #8b95a3;
-  --color-primary: #8ab4ff;
-  --color-primary-hover: #b3ceff;
-  --color-on-primary: #0b1220;
-  --color-focus: #8ab4ff;
+  --color-bg: #0b0e17;
+  --color-surface: #151a27;
+  --color-surface-raised: #1e2535;
+  --color-surface-glass: rgb(11 14 23 / 0.9);
+  --color-text: #e9ecf5;
+  --color-text-muted: #a8b1c4;
+  --color-border: #2c3446;
+  --color-border-strong: #7d879c;
+  --color-primary: #a5b4fc;
+  --color-primary-hover: #c7d2fe;
+  --color-primary-soft: #1e1b4b;
+  --color-on-primary: #0b1020;
+  --color-focus: #a5b4fc;
+  --color-accent: #5eead4;
+  --color-accent-bg: #0f2a2a;
   --color-danger: #ff9b91;
   --color-danger-bg: #3a1714;
   --color-danger-border: #8f3a32;
@@ -171,10 +228,10 @@
   --color-warning: #ffc46b;
   --color-warning-bg: #352408;
   --color-warning-border: #8a6020;
-  --color-info: #a9c4ff;
-  --color-info-bg: #16233f;
-  --color-info-border: #3d5a99;
-  --color-meter-track: #2a3a5e;
+  --color-info: #c7d2fe;
+  --color-info-bg: #1e1b4b;
+  --color-info-border: #4f46e5;
+  --color-meter-track: #2a2f5e;
   --color-meter-track-danger: #4d2622;
   --color-food-breakfast-bg: #3b2b14;
   --color-food-breakfast-art: #f0a64a;
@@ -183,7 +240,15 @@
   --color-food-main-art: #6fcf8f;
   --color-food-main-accent: #2f6b43;
   --color-food-plate: #2b333d;
-  --shadow-card: 0 1px 3px rgb(0 0 0 / 0.5);
+  --gradient-text: linear-gradient(120deg, #a5b4fc 0%, #c4b5fd 50%, #f0abfc 100%);
+  --gradient-page:
+    radial-gradient(60rem 40rem at -10% -20%, rgb(99 102 241 / 0.22), transparent 60%),
+    radial-gradient(50rem 36rem at 110% -10%, rgb(217 70 239 / 0.16), transparent 55%);
+  --gradient-tint: linear-gradient(135deg, rgb(99 102 241 / 0.18) 0%, rgb(217 70 239 / 0.12) 100%);
+  --gradient-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0));
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.5), 0 14px 34px -16px rgb(0 0 0 / 0.8);
+  --shadow-raised: 0 2px 4px rgb(0 0 0 / 0.5), 0 20px 44px -16px rgb(0 0 0 / 0.9);
+  --shadow-glow: 0 10px 30px -10px rgb(139 92 246 / 0.55);
 }
 
 /* 2. Base ---------------------------------------------------------------------------------- */
@@ -194,9 +259,14 @@
   box-sizing: border-box;
 }
 
+/* Author display rules (such as .btn's inline-flex) would otherwise beat the browser's own [hidden] rule. */
+[hidden] { display: none !important; }
+
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* Anchors and focused fields land below the sticky header (2.4.11 Focus Not Obscured). */
+  scroll-padding-top: calc(var(--header-height) + var(--space-3));
 }
 
 body {
@@ -208,7 +278,10 @@ body {
   font-size: var(--text-base);
   line-height: var(--leading);
   color: var(--color-text);
-  background: var(--color-bg);
+  background-color: var(--color-bg);
+  background-image: var(--gradient-page);
+  background-repeat: no-repeat;
+  -webkit-font-smoothing: antialiased;
 }
 
 h1,
@@ -216,11 +289,12 @@ h2,
 h3,
 h4 {
   margin: 0 0 var(--space-3);
-  line-height: 1.25;
-  font-weight: 700;
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: var(--tracking-tight);
 }
 
-h1 { font-size: var(--text-2xl); }
+h1 { font-size: var(--text-2xl); font-weight: 800; }
 h2 { font-size: var(--text-xl); }
 h3,
 .h3 { font-size: var(--text-lg); }
@@ -231,10 +305,14 @@ p { margin: 0 0 var(--space-4); }
 a {
   color: var(--color-primary);
   text-decoration: underline;
-  text-underline-offset: 0.15em;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
 }
 
-a:hover { color: var(--color-primary-hover); }
+a:hover {
+  color: var(--color-primary-hover);
+  text-decoration-thickness: 2px;
+}
 
 hr {
   border: 0;
@@ -247,7 +325,12 @@ code {
   font-size: 0.9em;
   background: var(--color-surface-raised);
   padding: 0.1em 0.3em;
-  border-radius: var(--radius-sm);
+  border-radius: 6px;
+}
+
+::selection {
+  color: var(--color-on-brand);
+  background: #6d28d9;
 }
 
 /* One focus style for everything that can take focus. */
@@ -262,7 +345,7 @@ code {
 .page {
   flex: 1;
   width: 100%;
-  padding: var(--space-6) var(--space-4);
+  padding: var(--space-6) var(--space-4) var(--space-7);
 }
 
 .page--centered {
@@ -270,6 +353,9 @@ code {
   place-items: center;
   align-content: center;
 }
+
+/* Full-bleed pages (the landing page) manage their own section padding. */
+.page--flush { padding: 0; }
 
 .container {
   width: 100%;
@@ -294,6 +380,16 @@ code {
 .cluster--end { justify-content: flex-end; }
 .cluster--between { justify-content: space-between; }
 
+/* Responsive card grid: as many columns of at least 15rem as fit. */
+.grid-auto {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 /* 4. Components ---------------------------------------------------------------------------- */
 
 /* Skip link: first focusable element on every page (2.4.1). */
@@ -303,18 +399,23 @@ code {
   top: -100px;
   z-index: 100;
   padding: var(--space-2) var(--space-4);
-  color: var(--color-on-primary);
-  background: var(--color-primary);
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
   border-radius: var(--radius-sm);
   font-weight: 600;
 }
 
 .skip-link:focus { top: var(--space-4); }
 
-/* Site header */
+/* Site header: sticky and nearly opaque, so text on it keeps its contrast over any content behind it. */
 .site-header {
-  background: var(--color-surface);
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--color-surface-glass);
   border-bottom: 1px solid var(--color-border);
+  -webkit-backdrop-filter: saturate(1.6) blur(14px);
+  backdrop-filter: saturate(1.6) blur(14px);
 }
 
 .site-header__inner {
@@ -322,26 +423,46 @@ code {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   max-width: var(--content-width);
+  min-height: var(--header-height);
   margin-inline: auto;
   padding: var(--space-2) var(--space-4);
 }
 
 .site-header__brand {
-  font-size: var(--text-lg);
-  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  font-size: var(--text-xl);
+  font-weight: 850;
+  letter-spacing: -0.03em;
   color: var(--color-text);
   text-decoration: none;
 }
 
-.site-header__brand:hover { color: var(--color-primary); }
+.site-header__brand:hover { color: var(--color-text); text-decoration: none; }
+
+/* The logo mark: a gradient tile with a lightning bolt (decorative; the word "FitPro" is the link text). */
+.brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 10px;
+  background: var(--gradient-brand);
+  color: var(--color-on-brand);
+  box-shadow: var(--shadow-glow);
+}
+
+.brand-mark svg { width: 1.1rem; height: 1.1rem; fill: currentcolor; }
 
 .site-nav {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -350,42 +471,107 @@ code {
 .site-nav form { margin: 0; }
 
 .site-nav__link {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: var(--control-height);
   padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   color: var(--color-text);
+  font-weight: 550;
   text-decoration: none;
 }
 
 .site-nav__link:hover {
   background: var(--color-surface-raised);
   color: var(--color-text);
+  text-decoration: none;
 }
 
-/* aria-current="page" marks where you are; it's shown with an underline, not colour alone. */
+/* aria-current="page" marks where you are: a filled pill, bold text and an underline, not colour alone. */
 .site-nav__link[aria-current="page"] {
-  font-weight: 700;
+  font-weight: 750;
+  background: var(--color-primary-soft);
   text-decoration: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 0.35em;
 }
 
+/* Menu button for small screens. theme.js shows it and collapses the nav; without JavaScript the nav simply wraps. */
+.site-header .nav-toggle { display: none; }
+
+@media (max-width: 47.99rem) {
+  .site-header[data-nav-collapsible] .nav-toggle { display: inline-flex; }
+
+  .site-header[data-nav-collapsible] .site-header__nav {
+    flex-basis: 100%;
+  }
+
+  .site-header[data-nav-collapsible]:not([data-nav-open]) .site-header__nav { display: none; }
+
+  .site-header[data-nav-collapsible] .site-nav {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--space-2) 0 var(--space-3);
+  }
+
+  .site-header[data-nav-collapsible] .site-nav .btn { width: 100%; }
+}
+
+.nav-toggle__bars {
+  position: relative;
+  width: 1.1rem;
+  height: 2px;
+  background: currentcolor;
+  border-radius: 2px;
+}
+
+.nav-toggle__bars::before,
+.nav-toggle__bars::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: currentcolor;
+  border-radius: 2px;
+}
+
+.nav-toggle__bars::before { top: -6px; }
+.nav-toggle__bars::after { top: 6px; }
+
 /* Card: the main content surface. */
 .card {
+  position: relative;
   width: 100%;
   max-width: var(--card-width);
   margin-inline: auto;
   padding: var(--space-6);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
 }
 
 .card--narrow { max-width: var(--card-width-narrow); }
 .card--wide { max-width: var(--content-width); }
+
+/* A card with a soft brand tint behind its content (both modes; text tokens pass on it). */
+.card--tinted {
+  background-image: var(--gradient-tint);
+}
+
+/* A card whose whole surface is a link or that lifts on hover. */
+.card--interactive {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.card--interactive:hover {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-raised);
+}
 
 .card__title { margin-bottom: var(--space-2); }
 .card__subtitle { color: var(--color-text-muted); margin-bottom: var(--space-5); }
@@ -399,16 +585,23 @@ code {
 }
 
 .card__footer p { margin: 0; }
+.card__footer p + p { margin-top: var(--space-2); }
+
+@media (max-width: 30rem) {
+  .card { padding: var(--space-5) var(--space-4); border-radius: var(--radius); }
+}
 
 /* Hero (landing page) */
 .hero {
-  max-width: 40rem;
+  max-width: 44rem;
   text-align: center;
 }
 
 .hero h1 {
   font-size: var(--text-display);
-  margin-bottom: var(--space-3);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  margin-bottom: var(--space-4);
 }
 
 .hero__lede {
@@ -417,8 +610,18 @@ code {
   margin-bottom: var(--space-5);
 }
 
+/* Gradient text for short display headings. Every stop passes 4.5:1 on the page and card surfaces. */
+.text-gradient {
+  color: var(--color-primary);
+  background: var(--gradient-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
 /* Buttons: use <button class="btn ..."> for actions and <a class="btn ..."> for navigation. */
 .btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -426,24 +629,35 @@ code {
   min-height: var(--control-height);
   padding: 0 var(--space-5);
   font: inherit;
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1.2;
   text-decoration: none;
   border: 2px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  -webkit-tap-highlight-color: transparent;
 }
 
+.btn:hover { text-decoration: none; }
+
+/* Primary: the brand gradient with white text (>= 5.7:1 at every stop). */
 .btn--primary {
-  color: var(--color-on-primary);
-  background: var(--color-primary);
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
+  box-shadow: var(--shadow-glow);
 }
 
 .btn--primary:hover {
-  color: var(--color-on-primary);
-  background: var(--color-primary-hover);
+  color: var(--color-on-brand);
+  background: var(--gradient-brand-hover);
 }
+
+.btn--accent {
+  color: var(--color-on-brand);
+  background: var(--gradient-accent);
+}
+
+.btn--accent:hover { color: var(--color-on-brand); filter: brightness(0.92); }
 
 .btn--secondary {
   color: var(--color-text);
@@ -472,7 +686,7 @@ code {
   border-color: currentcolor;
 }
 
-.btn--danger:hover { background: var(--color-danger-bg); }
+.btn--danger:hover { color: var(--color-danger); background: var(--color-danger-bg); }
 
 .btn--sm {
   min-height: 2.25rem; /* still above the 24px minimum target */
@@ -480,24 +694,38 @@ code {
   font-size: var(--text-sm);
 }
 
+.btn--lg {
+  min-height: 3.25rem;
+  padding: 0 var(--space-6);
+  font-size: var(--text-lg);
+  border-radius: var(--radius);
+}
+
 .btn--block { width: 100%; }
+
+/* A square button holding only an icon; give it an aria-label or visually-hidden text. */
+.btn--icon {
+  width: var(--control-height);
+  padding: 0;
+}
 
 .btn:disabled,
 .btn[aria-disabled="true"] {
   opacity: 0.6;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 /* Forms. Django renders widgets without classes, so the bare elements inside .form-field are
    styled too; add .form-input yourself when building a field by hand. */
-.form { display: grid; gap: var(--space-4); }
+.form { display: grid; gap: var(--space-5); }
 
-.form-field { display: grid; gap: var(--space-1); }
+.form-field { display: grid; gap: var(--space-2); }
 
 .form-field > label,
 .form-field > legend,
 .form-label {
-  font-weight: 600;
+  font-weight: 650;
 }
 
 /* Checkbox/radio groups are fieldsets (field.use_fieldset); drop the default box. */
@@ -508,7 +736,7 @@ code {
   min-width: 0;
 }
 
-.form-fieldset > legend { padding: 0; margin-bottom: var(--space-1); }
+.form-fieldset > legend { padding: 0; margin-bottom: var(--space-2); }
 
 .form-input,
 .form-field input:not([type="checkbox"], [type="radio"], [type="hidden"]),
@@ -533,6 +761,15 @@ code {
   border-color: var(--color-text-muted);
 }
 
+/* The focused field also gets a soft halo; the 3px outline is still the indicator that passes 3:1. */
+.form-input:focus-visible,
+.form-field input:focus-visible,
+.form-field select:focus-visible,
+.form-field textarea:focus-visible {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 5px var(--color-primary-soft);
+}
+
 /* Django 5.2+ sets aria-invalid on fields with errors. A thicker border plus the error text
    means the state isn't shown by colour alone. */
 .form-field [aria-invalid="true"] {
@@ -547,7 +784,8 @@ code {
 
 .form-help ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); }
 
-/* Error lists: Django's own markup uses .errorlist, so both class names are styled. */
+/* Error lists: Django's own markup uses .errorlist, so both class names are styled. A leading "!" icon
+   means the error isn't shown by colour alone. */
 .form-error,
 .errorlist {
   margin: 0;
@@ -555,42 +793,153 @@ code {
   list-style: none;
   color: var(--color-danger);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 650;
 }
 
+.form-field .errorlist > li::before,
+.form-error::before {
+  content: "!";
+  display: inline-grid;
+  place-items: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-right: var(--space-2);
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--color-surface);
+  background: var(--color-danger);
+  border-radius: 50%;
+}
+
+/* An input with a unit before or after it ("$", "lb"). Put the <input> and a <span class="input-affix__unit">
+   inside a .input-affix; the unit is aria-hidden when the label already says it. */
+.input-affix {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-affix > input { padding-right: 3rem; }
+.input-affix--prefix > input { padding-left: 2rem; padding-right: var(--space-3); }
+
+.input-affix__unit {
+  position: absolute;
+  right: var(--space-3);
+  color: var(--color-text-muted);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.input-affix--prefix > .input-affix__unit { left: var(--space-3); right: auto; }
+
 /* Checkbox and radio groups (Django's CheckboxSelectMultiple / RadioSelect render a div of
-   labelled inputs inside the field). */
+   labelled inputs inside the field). Each choice is a selectable row: the native control shows the
+   state, and the border and tint reinforce it. */
 .form-field div:has(> div > label > input[type="checkbox"]),
 .form-field div:has(> div > label > input[type="radio"]),
 .choice-list {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
 
 .form-field label:has(> input[type="checkbox"]),
 .form-field label:has(> input[type="radio"]),
 .choice {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-height: var(--control-height);
-  font-weight: 400;
+  padding: var(--space-2) var(--space-4);
+  font-weight: 500;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
   cursor: pointer;
+}
+
+.form-field label:has(> input[type="checkbox"]):hover,
+.form-field label:has(> input[type="radio"]):hover,
+.choice:hover {
+  background: var(--color-surface-raised);
+}
+
+.form-field label:has(> input:checked),
+.choice:has(> input:checked) {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+  font-weight: 650;
 }
 
 input[type="checkbox"],
 input[type="radio"] {
+  flex-shrink: 0;
   width: 1.25rem;
   height: 1.25rem;
   margin: 0;
   accent-color: var(--color-primary);
 }
 
+/* Switch: a checkbox drawn as an on/off switch. Markup: <label class="switch"><input type="checkbox" role="switch">
+   <span class="switch__track" aria-hidden="true"></span> Label</label>. The knob position and "on" fill both
+   show the state; the label text names it. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-height);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.switch > input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.switch__track {
+  position: relative;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 1.5rem;
+  background: var(--color-surface-raised);
+  border: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+}
+
+.switch__track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 1rem;
+  height: 1rem;
+  background: var(--color-border-strong);
+  border-radius: 50%;
+}
+
+.switch > input:checked + .switch__track {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.switch > input:checked + .switch__track::after {
+  left: calc(100% - 1rem - 2px);
+  background: var(--color-on-primary);
+}
+
+.switch > input:focus-visible + .switch__track {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
 /* Alerts: role="alert" for errors that appear after submit, role="status" for confirmations. */
 .alert {
   padding: var(--space-3) var(--space-4);
   border: 1px solid;
-  border-left-width: 4px;
+  border-left-width: 5px;
   border-radius: var(--radius-sm);
   font-weight: 500;
 }
@@ -629,7 +978,7 @@ input[type="radio"] {
 .data-list {
   display: grid;
   grid-template-columns: minmax(8rem, max-content) 1fr;
-  gap: var(--space-2) var(--space-5);
+  gap: var(--space-3) var(--space-5);
   margin: 0;
 }
 
@@ -700,7 +1049,7 @@ input[type="radio"] {
 
 /* Stat: a headline number with a label, e.g. "Est. $46.20 of $50.00". */
 .stat { margin: 0; text-align: right; }
-.stat__value { display: block; font-size: var(--text-xl); font-weight: 700; line-height: 1.2; }
+.stat__value { display: block; font-size: var(--text-xl); font-weight: 800; line-height: 1.2; letter-spacing: var(--tracking-tight); }
 .stat__label { color: var(--color-text-muted); font-size: var(--text-sm); }
 
 /* On narrow screens the stat wraps under its heading, so align it with the heading. */
@@ -721,7 +1070,7 @@ input[type="radio"] {
 .day-picker__current {
   margin: 0;
   font-size: var(--text-xl);
-  font-weight: 700;
+  font-weight: 750;
   text-align: center;
 }
 
@@ -754,10 +1103,12 @@ input[type="radio"] {
 
 /* The chosen day is filled in, so it differs in shape and fill, not only hue. */
 .day-picker__day[aria-current="true"] {
-  color: var(--color-on-primary);
-  background: var(--color-primary);
-  border-color: var(--color-primary);
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
+  border-color: transparent;
 }
+
+.day-picker__day[aria-current="true"]:hover { color: var(--color-on-brand); }
 
 /* Split: a list on the left and the selected item's details on the right; stacks on small screens. */
 .split {
@@ -811,14 +1162,16 @@ input[type="radio"] {
   margin: 0 auto var(--space-4);
 }
 
+.page--flush > .messages { padding: var(--space-4) var(--space-4) 0; margin-bottom: 0; }
+
 /* Eyebrow: a small uppercase label above a title. */
 .eyebrow,
 .media__eyebrow {
   color: var(--color-text-muted);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
 }
 
 /* Food image: course-tinted placeholder artwork for a recipe (decorative). */
@@ -925,7 +1278,6 @@ input[type="radio"] {
 
 .connection-pill[data-state="checking"] .connection-pill__dot {
   background: var(--color-border-strong);
-  animation: connection-pulse 1.2s ease-in-out infinite;
 }
 
 .connection-pill[data-state="ok"] {
@@ -948,11 +1300,6 @@ input[type="radio"] {
   border-color: var(--color-danger);
 }
 
-@keyframes connection-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-
 .status-badge__icon,
 .meter__icon,
 .chip__icon {
@@ -971,8 +1318,8 @@ input[type="radio"] {
 @media (min-width: 48rem) {
   .panel--sticky {
     position: sticky;
-    top: var(--space-4);
-    max-height: calc(100vh - 2 * var(--space-4));
+    top: calc(var(--header-height) + var(--space-4));
+    max-height: calc(100vh - var(--header-height) - 2 * var(--space-4));
     overflow-y: auto;
   }
 }
@@ -1005,7 +1352,7 @@ input[type="radio"] {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 0.15rem var(--space-2);
+  padding: 0.2rem var(--space-3);
   font-size: var(--text-sm);
   color: var(--color-text);
   background: var(--color-surface-raised);
@@ -1029,7 +1376,7 @@ input[type="radio"] {
 }
 
 .macro__label { color: var(--color-text-muted); font-size: var(--text-sm); font-weight: 600; }
-.macro__value { margin: 0; font-size: var(--text-lg); font-weight: 700; }
+.macro__value { margin: 0; font-size: var(--text-lg); font-weight: 750; }
 .macro__target { display: block; color: var(--color-text-muted); font-size: var(--text-sm); font-weight: 400; }
 .macro__meter { margin: 0; line-height: 0; }
 
@@ -1055,7 +1402,7 @@ input[type="radio"] {
   padding: 0 var(--space-4);
   margin-bottom: -1px;
   font: inherit;
-  font-weight: 600;
+  font-weight: 650;
   color: var(--color-text-muted);
   background: none;
   border: 0;
@@ -1131,10 +1478,10 @@ input[type="radio"] {
   place-items: center;
   width: 2rem;
   height: 2rem;
-  font-weight: 700;
+  font-weight: 750;
   font-size: var(--text-sm);
-  color: var(--color-on-primary);
-  background: var(--color-primary);
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
   border-radius: 50%;
 }
 
@@ -1158,8 +1505,9 @@ input[type="radio"] {
 /* Hero figure: the one number a view leads with. */
 .hero-figure {
   font-size: 3rem;
-  font-weight: 800;
+  font-weight: 850;
   line-height: 1.1;
+  letter-spacing: -0.03em;
 }
 
 /* Meter: one value against a limit. The fill says the state (accent within, danger over) and the
@@ -1179,6 +1527,23 @@ input[type="radio"] {
 
 .meter--over .meter__icon { color: var(--color-danger); }
 
+/* Progress bar: a native <progress> with a gradient fill. Always say the value in text too. */
+.progress {
+  display: block;
+  width: 100%;
+  height: 0.625rem;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-meter-track);
+  color: var(--color-primary);
+}
+
+.progress::-webkit-progress-bar { background: var(--color-meter-track); border-radius: var(--radius-pill); }
+.progress::-webkit-progress-value { background: var(--gradient-brand); border-radius: var(--radius-pill); }
+.progress::-moz-progress-bar { background: var(--gradient-brand); border-radius: var(--radius-pill); }
+
 /* Stat tiles in a row (key numbers). */
 .stat-row {
   display: grid;
@@ -1188,13 +1553,13 @@ input[type="radio"] {
 }
 
 .stat-tile {
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   background: var(--color-surface-raised);
   border-radius: var(--radius-sm);
 }
 
 .stat-tile dt { color: var(--color-text-muted); font-size: var(--text-sm); }
-.stat-tile dd { margin: 0; font-size: var(--text-lg); font-weight: 700; }
+.stat-tile dd { margin: 0; font-size: var(--text-lg); font-weight: 750; }
 
 /* Bar list: one labelled horizontal bar per row, value at the bar's end. */
 .bar-list {
@@ -1234,7 +1599,8 @@ input[type="radio"] {
   border-bottom: 1px solid var(--color-border);
 }
 
-.data-table thead th { color: var(--color-text-muted); font-weight: 600; }
+.data-table thead th { color: var(--color-text-muted); font-weight: 650; }
+.data-table tbody tr:hover { background: var(--color-surface-raised); }
 
 .data-table__num {
   text-align: right;
@@ -1280,7 +1646,6 @@ input[type="radio"] {
   border-right: 2px solid currentcolor;
   border-bottom: 2px solid currentcolor;
   transform: rotate(-45deg);
-  transition: transform 0.15s ease;
 }
 
 .disclosure[open] > .disclosure__summary::before { transform: rotate(45deg); }
@@ -1293,17 +1658,59 @@ input[type="radio"] {
 /* Badge: short labels such as a goal or level. */
 .badge {
   display: inline-block;
-  padding: 0.1rem var(--space-2);
+  padding: 0.1rem var(--space-3);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 650;
   color: var(--color-text);
-  background: var(--color-surface-raised);
+  background: var(--color-primary-soft);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);
 }
 
 /* Theme toggle button in the header (hidden until theme.js runs, so it never shows unusable). */
 .theme-toggle__icon { font-size: 1.1em; line-height: 1; }
+
+/* Icon badge: a decorative gradient tile that holds an emoji or SVG icon beside a heading. Mark it aria-hidden. */
+.icon-badge {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.35rem;
+  line-height: 1;
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
+  border-radius: 14px;
+  box-shadow: var(--shadow-glow);
+}
+
+.icon-badge--accent { background: var(--gradient-accent); box-shadow: none; }
+.icon-badge--warm { background: var(--gradient-warm); box-shadow: none; }
+
+.icon-badge svg {
+  width: 1.35rem;
+  height: 1.35rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Empty state: what to do when a list has nothing in it yet. */
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  background: var(--gradient-tint);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius);
+}
+
+.empty-state > p { max-width: 32rem; margin: 0; color: var(--color-text-muted); }
 
 /* Meal cards: one planned meal (art, what it is, its numbers) with its recipe in a disclosure underneath, so
    opening a recipe expands in place instead of moving the page. */
@@ -1427,8 +1834,105 @@ input[type="radio"] {
   border: 0;
 }
 
-/* 6. Accessibility preferences ------------------------------------------------------------- */
+/* 6. Motion ------------------------------------------------------------------------------- */
+/* Everything that moves lives here, so a reduced-motion preference turns all of it off at once. Colour and
+   shadow changes on hover are not motion, but they're kept here too so the page reacts the same way throughout. */
 
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+
+  .btn,
+  .site-nav__link,
+  .card--interactive,
+  .form-input,
+  .form-field input,
+  .form-field select,
+  .form-field textarea,
+  .form-field label:has(> input[type="checkbox"]),
+  .form-field label:has(> input[type="radio"]),
+  .choice,
+  .media--link,
+  .day-picker__day,
+  .tabs__tab {
+    transition:
+      background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease,
+      color var(--duration-fast) ease,
+      box-shadow var(--duration) var(--ease-out),
+      transform var(--duration) var(--ease-out),
+      filter var(--duration-fast) ease;
+  }
+
+  /* Buttons lift a little on hover and press down on click. */
+  .btn:not(:disabled, [aria-disabled="true"]):hover { transform: translateY(-1px); }
+  .btn:not(:disabled, [aria-disabled="true"]):active { transform: translateY(0) scale(0.98); }
+  .card--interactive:hover { transform: translateY(-3px); }
+
+  .switch__track,
+  .switch__track::after {
+    transition: left var(--duration) var(--ease-spring), background-color var(--duration-fast) ease;
+  }
+
+  .disclosure__summary::before { transition: transform var(--duration-fast) ease; }
+
+  .progress::-webkit-progress-value { transition: width var(--duration-slow) var(--ease-out); }
+
+  /* Entrance: cards, heroes and messages rise into place once, when the page loads. */
+  .card,
+  .hero,
+  .animate-rise {
+    animation: rise var(--duration-slow) var(--ease-out) backwards;
+  }
+
+  .messages > .alert { animation: slide-down var(--duration) var(--ease-out) backwards; }
+
+  /* Children of .stagger rise one after another (up to the eighth; later ones arrive with it). */
+  .stagger > * { animation: rise var(--duration-slow) var(--ease-out) backwards; }
+  .stagger > :nth-child(2) { animation-delay: 60ms; }
+  .stagger > :nth-child(3) { animation-delay: 120ms; }
+  .stagger > :nth-child(4) { animation-delay: 180ms; }
+  .stagger > :nth-child(5) { animation-delay: 240ms; }
+  .stagger > :nth-child(6) { animation-delay: 300ms; }
+  .stagger > :nth-child(7) { animation-delay: 360ms; }
+  .stagger > :nth-child(n + 8) { animation-delay: 420ms; }
+
+  /* Loading indicator: the only looping animation, and it stops as soon as the check finishes. */
+  .connection-pill[data-state="checking"] .connection-pill__dot {
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  .nav-toggle__bars,
+  .nav-toggle__bars::before,
+  .nav-toggle__bars::after {
+    transition: transform var(--duration) var(--ease-out), top var(--duration) var(--ease-out), background-color 0s;
+  }
+
+  .site-header[data-nav-open] .site-header__nav { animation: slide-down var(--duration) var(--ease-out) backwards; }
+}
+
+/* The menu icon turns into an X while the menu is open (no motion needed for the state to show). */
+.site-header[data-nav-open] .nav-toggle__bars { background: transparent; }
+.site-header[data-nav-open] .nav-toggle__bars::before { top: 0; transform: rotate(45deg); }
+.site-header[data-nav-open] .nav-toggle__bars::after { top: 0; transform: rotate(-45deg); }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes slide-down {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* 7. Accessibility preferences ------------------------------------------------------------- */
+
+/* Belt and braces: anything a page adds outside section 6 still stops moving for reduced-motion users. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1440,7 +1944,8 @@ input[type="radio"] {
   }
 }
 
-/* Windows High Contrast / forced colours: keep borders and focus visible with system colours. */
+/* Windows High Contrast / forced colours: gradients are dropped, so keep borders, text and focus visible with
+   system colours. */
 @media (forced-colors: active) {
   .btn,
   .card,
@@ -1448,9 +1953,26 @@ input[type="radio"] {
   .form-input,
   .form-field input,
   .form-field select,
-  .connection-pill { border: 1px solid CanvasText; }
+  .connection-pill,
+  .choice,
+  .form-field label:has(> input[type="checkbox"]),
+  .form-field label:has(> input[type="radio"]),
+  .switch__track { border: 1px solid CanvasText; }
 
+  .btn--primary,
+  .btn--accent,
+  .skip-link,
+  .day-picker__day[aria-current="true"] { forced-color-adjust: none; background: ButtonText; color: ButtonFace; }
+
+  .text-gradient {
+    background: none;
+    color: CanvasText;
+    -webkit-text-fill-color: CanvasText;
+  }
+
+  .switch > input:checked + .switch__track { background: Highlight; }
   .connection-pill__dot { border-color: CanvasText; }
+  .site-nav__link[aria-current="page"] { border: 2px solid CanvasText; }
 
   :focus-visible { outline-color: Highlight; }
 }
