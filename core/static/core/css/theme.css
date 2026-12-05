@@ -57,6 +57,8 @@
   --color-primary-soft: #eceafd;     /* tint behind selected choices; --color-text and --color-primary pass on it */
   --color-on-primary: #ffffff;       /* text on --color-primary */
   --color-on-brand: #ffffff;         /* text on --gradient-brand / --gradient-accent / --gradient-warm (both modes) */
+  --color-inverse-bg: #ffffff;       /* a white button on a brand-gradient band (both modes) */
+  --color-inverse-text: #3730a3;     /* >= 4.5:1 on --color-inverse-bg */
   --color-focus: #4f46e5;
 
   /* Accent (progress, positive numbers): text >= 4.5:1 on --color-surface and --color-accent-bg */
@@ -819,8 +821,9 @@ code {
   align-items: center;
 }
 
-.input-affix > input { padding-right: 3rem; }
-.input-affix--prefix > input { padding-left: 2rem; padding-right: var(--space-3); }
+/* [type] lifts these above the generic .form-field input padding rule. */
+.input-affix > input[type] { padding-right: 3rem; }
+.input-affix--prefix > input[type] { padding-left: 2rem; padding-right: var(--space-3); }
 
 .input-affix__unit {
   position: absolute;
@@ -1810,6 +1813,346 @@ input[type="radio"] {
 
 .h4 { font-size: var(--text-base); }
 
+/* Wizard: one question per screen (onboarding). A step list and progress bar on top, the question, then the actions,
+   which stick to the bottom of the screen on phones so "Continue" is always in reach. */
+.wizard { max-width: 38rem; }
+
+.wizard__header {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.wizard__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.wizard__step a { color: var(--color-text-muted); }
+.wizard__step a:hover { color: var(--color-text); }
+
+/* Answered steps get a tick (the link also says "answered" to screen readers); the current one is bold and underlined. */
+.wizard__step--done::before {
+  content: "\2713" / "";
+  margin-right: var(--space-1);
+  color: var(--color-accent);
+  font-weight: 800;
+}
+
+.wizard__step [aria-current="step"] {
+  color: var(--color-text);
+  font-weight: 750;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+}
+
+.wizard__title { font-size: var(--text-2xl); margin-bottom: var(--space-2); }
+
+.wizard__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 30rem) {
+  .wizard__actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin-inline: calc(-1 * var(--space-4));
+    padding: var(--space-3) var(--space-4);
+    background: var(--color-surface-glass);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .wizard__actions > .btn--primary { flex: 1; }
+}
+
+/* Choice cards: radios or checkboxes as large tappable cards with an icon and a description (core/widgets.py). The
+   native control stays visible and shows the state; the border, tint and heavier title only reinforce it. */
+.choice-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3);
+}
+
+.choice-cards--compact { grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); }
+
+.form-field .choice-cards .choice-card,
+.choice-card {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3.5rem;
+  padding: var(--space-3) var(--space-4);
+  font-weight: 400;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.choice-card:hover { background: var(--color-surface-raised); }
+
+.form-field .choice-card:has(> input:checked),
+.choice-card:has(> input:checked) {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+}
+
+.choice-card__icon { font-size: 1.5rem; line-height: 1; }
+.choice-card__text { display: grid; gap: 0.1rem; }
+.choice-card__title { font-weight: 700; }
+.choice-card:has(> input:checked) .choice-card__title { font-weight: 800; }
+.choice-card__desc { color: var(--color-text-muted); font-size: var(--text-sm); }
+
+/* Two short inputs side by side (feet and inches). */
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start; /* an error under one field doesn't push the other down */
+  gap: var(--space-3);
+}
+
+/* Summary list: label, value and a "Change" link per row (the onboarding review). */
+.summary-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-5);
+}
+
+.summary-list__row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-4);
+  align-items: baseline;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-sm);
+}
+
+.summary-list__row dt { font-weight: 650; color: var(--color-text-muted); }
+.summary-list__row dd { margin: 0; }
+.summary-list__action { text-align: right; }
+
+@media (max-width: 30rem) {
+  .summary-list__row { grid-template-columns: minmax(0, 1fr) auto; }
+  .summary-list__row dd:not(.summary-list__action) { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* Profile header: an avatar with the user's initial beside their name. */
+.profile-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 4rem;
+  height: 4rem;
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
+  border-radius: 50%;
+  box-shadow: var(--shadow-glow);
+}
+
+/* Groups of related settings on one long form, separated by a rule. */
+.settings-section + .settings-section {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+}
+
+/* Landing page. */
+.landing-hero { padding: var(--space-7) var(--space-4) var(--space-8); }
+
+.landing-hero__grid {
+  display: grid;
+  gap: var(--space-7);
+  align-items: center;
+}
+
+@media (min-width: 56rem) {
+  .landing-hero__grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
+}
+
+.landing-hero__title {
+  font-size: var(--text-display);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  margin-bottom: var(--space-4);
+}
+
+.landing-hero__copy .hero__lede { max-width: 36rem; }
+
+.check-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.check-list > li::before {
+  content: "\2713" / "";
+  margin-right: var(--space-2);
+  color: var(--color-accent);
+  font-weight: 800;
+}
+
+.landing-section { padding: var(--space-7) var(--space-4); }
+.landing-section--tinted { background: var(--gradient-tint); }
+.landing-section__intro { max-width: 40rem; margin-bottom: var(--space-6); }
+.landing-section__title { font-size: clamp(1.75rem, 4vw, 2.5rem); letter-spacing: -0.03em; }
+
+.feature-card { max-width: none; margin: 0; }
+.feature-card h3 { margin-top: var(--space-4); }
+.feature-card p { margin: 0; color: var(--color-text-muted); }
+
+/* How it works: numbered gradient circles, three across on wide screens. */
+.how-steps {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: how;
+}
+
+@media (min-width: 48rem) {
+  .how-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.how-steps__item { counter-increment: how; }
+.how-steps__item p { margin: 0; color: var(--color-text-muted); }
+
+.how-steps__item::before {
+  content: counter(how);
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: var(--space-3);
+  font-size: var(--text-xl);
+  font-weight: 800;
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
+  border-radius: 50%;
+  box-shadow: var(--shadow-glow);
+}
+
+/* Call to action band: white text on the brand gradient (>= 5.7:1 at every stop) with a white button. */
+.cta-band {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-7) var(--space-5);
+  text-align: center;
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-raised);
+}
+
+.cta-band h2 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.25rem); }
+.cta-band p { margin: 0 0 var(--space-2); }
+
+.btn--inverse {
+  color: var(--color-inverse-text);
+  background: var(--color-inverse-bg);
+}
+
+.btn--inverse:hover { color: var(--color-inverse-text); background: var(--color-inverse-bg); filter: brightness(0.94); }
+
+/* The focus ring on the gradient band is white, so it passes against every stop. */
+.cta-band :focus-visible { outline-color: var(--color-on-brand); }
+
+/* Phone mock-up on the landing page (decorative, aria-hidden). */
+.phone-mock {
+  justify-self: center;
+  width: min(100%, 20rem);
+  padding: 0.7rem;
+  background: var(--gradient-brand);
+  border-radius: 2.25rem;
+  box-shadow: var(--shadow-raised), var(--shadow-glow);
+}
+
+.phone-mock__screen {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4);
+  background: var(--color-surface);
+  border-radius: 1.75rem;
+}
+
+.phone-mock__eyebrow,
+.phone-mock__title { margin: 0; }
+.phone-mock__eyebrow { color: var(--color-text-muted); font-size: var(--text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.phone-mock__title { font-size: var(--text-xl); font-weight: 800; }
+
+.phone-mock__progress {
+  height: 0.5rem;
+  background: var(--color-meter-track);
+  border-radius: var(--radius-pill);
+}
+
+.phone-mock__progress > span {
+  display: block;
+  width: 62%;
+  height: 100%;
+  background: var(--gradient-brand);
+  border-radius: inherit;
+}
+
+.phone-mock__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.phone-mock__list > li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-sm);
+}
+
+.phone-mock__list > li > span:last-child { color: var(--color-text-muted); white-space: nowrap; }
+
+.phone-mock__chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+
+.phone-mock__chips > span {
+  padding: 0.15rem var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  background: var(--color-primary-soft);
+  border-radius: var(--radius-pill);
+}
+
 /* 5. Utilities ----------------------------------------------------------------------------- */
 
 .text-muted { color: var(--color-text-muted); }
@@ -1851,6 +2194,7 @@ input[type="radio"] {
   .form-field label:has(> input[type="checkbox"]),
   .form-field label:has(> input[type="radio"]),
   .choice,
+  .choice-card,
   .media--link,
   .day-picker__day,
   .tabs__tab {
@@ -1880,6 +2224,7 @@ input[type="radio"] {
   /* Entrance: cards, heroes and messages rise into place once, when the page loads. */
   .card,
   .hero,
+  .phone-mock,
   .animate-rise {
     animation: rise var(--duration-slow) var(--ease-out) backwards;
   }
@@ -1955,12 +2300,14 @@ input[type="radio"] {
   .form-field select,
   .connection-pill,
   .choice,
+  .choice-card,
   .form-field label:has(> input[type="checkbox"]),
   .form-field label:has(> input[type="radio"]),
   .switch__track { border: 1px solid CanvasText; }
 
   .btn--primary,
   .btn--accent,
+  .btn--inverse,
   .skip-link,
   .day-picker__day[aria-current="true"] { forced-color-adjust: none; background: ButtonText; color: ButtonFace; }
 

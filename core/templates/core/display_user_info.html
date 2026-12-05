@@ -2,18 +2,52 @@
 {% load spotify %}
 {% block title %}Profile | FitPro{% endblock %}
 {% block body %}
-  <div class="card">
-    <h1 class="card__title">Your profile</h1>
-    {% for profile in users %}
-      <dl class="data-list mt-5">
-        <dt>Username</dt><dd>{{ profile.user.username }}</dd>
-        <dt>Age</dt><dd>{{ profile.age|default:"Not set" }}</dd>
-        <dt>Weight</dt><dd>{% if profile.weight %}{{ profile.weight|floatformat:"-2" }} lb{% else %}Not set{% endif %}</dd>
-        <dt>Member since</dt><dd>{{ profile.created_at|date:"F j, Y" }}</dd>
-      </dl>
-    {% empty %}
-      <p class="text-muted">No profile found yet.</p>
-    {% endfor %}
-    {% spotify_profile_section %}
+  <div class="container stack--lg">
+    <section class="card card--wide card--tinted" aria-labelledby="profile-heading">
+      <div class="profile-hero">
+        <span class="avatar" aria-hidden="true">{{ profile.user.username|first|upper }}</span>
+        <div>
+          <h1 class="card__title" id="profile-heading">{{ profile.user.username }}</h1>
+          <p class="text-muted mb-0">Member since {{ profile.created_at|date:"F j, Y" }}</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card card--wide" aria-labelledby="settings-heading">
+      <div class="cluster cluster--between">
+        <h2 class="mb-0" id="settings-heading">Your plan settings</h2>
+        {% if profile.onboarding_completed %}
+          <a class="btn btn--primary btn--sm" href="{% url 'edit_profile' %}">Edit settings</a>
+        {% endif %}
+      </div>
+      {% if profile.onboarding_completed %}
+        <dl class="data-list mt-5">
+          <dt>Goal</dt><dd><span class="badge">{{ profile.get_goal_display }}</span></dd>
+          <dt>Experience level</dt><dd>{{ profile.get_experience_level_display }}</dd>
+          <dt>Height</dt><dd>{{ profile.height_inches }} in</dd>
+          <dt>Weight</dt><dd>{{ profile.weight|floatformat:"-2" }} lb</dd>
+          <dt>Available equipment</dt><dd>{{ profile.equipment_labels|join:", " }}</dd>
+          <dt>Weekly food budget</dt><dd>${{ profile.weekly_food_budget|floatformat:2 }}</dd>
+          <dt>Meals planned</dt><dd>{{ profile.meal_labels|join:", " }}</dd>
+        </dl>
+        <div class="report-section">
+          <h3>Start over</h3>
+          <p class="text-muted">Answer the onboarding questions again from the beginning. Your current settings stay in place until you finish, and you can cancel at any point.</p>
+          <form method="post" action="{% url 'onboarding_restart' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn--secondary">Redo onboarding</button>
+          </form>
+        </div>
+      {% else %}
+        <div class="empty-state mt-4">
+          <p>You haven't finished setting up your plan yet. It only takes a couple of minutes.</p>
+          <a class="btn btn--primary" href="{% url 'onboarding' %}">Finish onboarding</a>
+        </div>
+      {% endif %}
+    </section>
+
+    <div class="card card--wide">
+      {% spotify_profile_section %}
+    </div>
   </div>
 {% endblock %}

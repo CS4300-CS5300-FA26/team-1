@@ -1,0 +1,21 @@
+{% comment %}
+Renders one Django form field with the theme's classes, keeping Django's aria-describedby / aria-invalid wiring
+(see _form_fields.html, which renders a whole form with this). Groups of checkboxes or radios get a fieldset/legend.
+Optional: `unit` puts a unit such as "lb" or "$" inside the input (add `prefix=True` to put it first). The unit is
+aria-hidden, so the field's label must say it too.
+{% endcomment %}
+{% if field.use_fieldset %}
+  <fieldset class="form-field form-fieldset">
+    {{ field.legend_tag }}
+{% else %}
+  <div class="form-field">
+    {{ field.label_tag }}
+{% endif %}
+    {% if field.help_text %}<div class="form-help" id="{{ field.auto_id }}_helptext">{{ field.help_text|safe }}</div>{% endif %}
+    {% if unit %}<div class="input-affix{% if prefix %} input-affix--prefix{% endif %}">{{ field }}<span class="input-affix__unit" aria-hidden="true">{{ unit }}</span></div>{% else %}{{ field }}{% endif %}
+    {{ field.errors }}
+{% if field.use_fieldset %}
+  </fieldset>
+{% else %}
+  </div>
+{% endif %}
