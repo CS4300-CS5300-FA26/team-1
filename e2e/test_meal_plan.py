@@ -68,6 +68,12 @@ class MealPlanBrowserTests(StaticLiveServerTestCase):
         self.page.wait_for_url('**/onboarding/goal/' if not onboarded else '**/dashboard/')
 
     def open_meal_plan(self):
+        # On phone widths the main nav is collapsed behind the header's Menu button (ADR-019), so open it first,
+        # as a phone user would.
+        menu = self.page.get_by_role('button', name='Menu')
+        if menu.is_visible():
+            menu.click()
+            self.assertEqual(menu.get_attribute('aria-expanded'), 'true')
         self.page.get_by_role('navigation', name='Main').get_by_role('link', name='Meal plan').click()
         self.page.wait_for_url('**/meal-plan/**')
 
