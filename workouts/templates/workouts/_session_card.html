@@ -1,0 +1,10 @@
+{% load workouts %}
+<li>
+  <a class="card card--interactive session-card" href="{% url 'workout_session' session.pk %}">
+    <span class="session-card__date"><span class="session-card__day">{{ session.started_at|date:"j" }}</span>{{ session.started_at|date:"M" }}</span>
+    <span class="session-card__body">
+      <span class="session-card__title">{{ session.name }}</span>
+      <span class="session-card__meta">{{ session.started_at|date:"l" }} · {{ summary.duration|duration }} · {{ summary.exercises }} exercise{{ summary.exercises|pluralize }} · {{ summary.sets }} set{{ summary.sets|pluralize }}{% if summary.volume %} · {{ summary.volume|pounds }} lb{% endif %}</span>
+    </span>
+  </a>
+</li>

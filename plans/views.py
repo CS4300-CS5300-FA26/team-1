@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
@@ -7,6 +9,7 @@ from django.views.decorators.http import require_POST
 from core.models import UserProfile
 from spotify import config as spotify_config
 from spotify import services as spotify_services
+from workouts import services as workout_services
 
 from .forms import SplitChoiceForm
 from .generator import SPLIT_LABELS, available_splits, split_of
@@ -32,7 +35,10 @@ def this_week(request):
     if loaded is None:
         return redirect('onboarding')
     plan, is_starter = loaded
-    days = [{**day, 'is_today': index == today.weekday()} for index, day in enumerate(plan['days'])]
+    days = [
+        {**day, 'is_today': index == today.weekday()}
+        for index, day in enumerate(_with_progress(request.user, plan['days'], today))
+    ]
     trained = sum(1 for day in days if day['exercises'])
     split_key = None if is_starter else split_of(plan)
     return render(
@@ -99,6 +105,16 @@ def _todays_workout(plan, today):
     return plan['days'][today.weekday()]
 
 
+def _with_progress(user, days, today):
+    """The plan's days with a "level up" suggestion on each exercise the user mastered last week (story D-9)."""
+    week_start = today - timedelta(days=today.weekday())
+    progress = workout_services.plan_progress(user, days, week_start)
+    return [
+        {**day, 'exercises': [{**item, 'progress': progress.get(item['name'])} for item in day['exercises']]}
+        for day in days
+    ]
+
+
 @login_required
 @require_POST
 def start_workout(request):
@@ -134,8 +150,9 @@ def workout(request):
         request,
         'plans/workout.html',
         {
-            'day': _todays_workout(loaded[0], today),
+            'day': _with_progress(request.user, loaded[0]['days'], today)[today.weekday()],
             'music': music,
             'spotify_configured': spotify_config.is_configured(),
+            'active_session': workout_services.active_session(request.user),
         },
     )

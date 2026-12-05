@@ -1,0 +1,16 @@
+{% comment %}Search and category filter for the exercise library and the picker. Plain GET links and a GET form, so it works without JavaScript.{% endcomment %}
+<form method="get" class="search-bar" role="search" aria-label="Exercises">
+  {% if session %}<input type="hidden" name="session" value="{{ session.pk }}">{% endif %}
+  {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
+  <label class="visually-hidden" for="exercise-search">Search exercises</label>
+  <input class="form-input" type="search" id="exercise-search" name="q" value="{{ query }}" placeholder="Search exercises" autocomplete="off">
+  <button type="submit" class="btn btn--secondary">Search</button>
+</form>
+<nav aria-label="Filter by muscle group">
+  <ul class="filter-chips">
+    <li><a class="filter-chip" href="?{% if query %}q={{ query|urlencode }}{% endif %}"{% if not category %} aria-current="true"{% endif %}>All</a></li>
+    {% for key, label in categories %}
+      <li><a class="filter-chip" href="?category={{ key }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}"{% if category == key %} aria-current="true"{% endif %}>{{ label }}</a></li>
+    {% endfor %}
+  </ul>
+</nav>

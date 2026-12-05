@@ -1,0 +1,17 @@
+{% extends "core/base.html" %}
+{% block title %}New template | FitPro{% endblock %}
+{% block body %}
+<div class="card">
+  <p class="eyebrow"><a href="{% url 'workout_templates' %}">Templates</a> / New</p>
+  <h1 class="card__title">Create a template</h1>
+  <p class="card__subtitle">Name it first (for example “Push day”), then add its exercises.</p>
+  <form method="post" class="form" novalidate>
+    {% csrf_token %}
+    {% include "core/_form_fields.html" %}
+    <div class="cluster cluster--end">
+      <a class="btn btn--secondary" href="{% url 'workout_templates' %}">Cancel</a>
+      <button type="submit" class="btn btn--primary">Create and add exercises</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

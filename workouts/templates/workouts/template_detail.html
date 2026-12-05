@@ -1,0 +1,105 @@
+{% extends "core/base.html" %}
+{% load static workouts %}
+{% block title %}{{ template.name }} | Templates | FitPro{% endblock %}
+{% block extra_head %}<script src="{% static 'workouts/confirm.js' %}" defer></script>{% endblock %}
+{% block body %}
+<div class="container stack">
+  <p class="eyebrow mb-0"><a href="{% url 'workout_templates' %}">Templates</a> / {{ template.name }}</p>
+  <section class="card card--wide card--tinted stack" aria-labelledby="template-title">
+    <div class="cluster cluster--between">
+      <h1 class="card__title mb-0" id="template-title">{{ template.name }}</h1>
+      {% if not editable %}<span class="badge">Example</span>{% endif %}
+    </div>
+    {% if template.description %}<p class="mb-0">{{ template.description }}</p>{% endif %}
+    <div class="cluster">
+      <form method="post" action="{% url 'workout_start' %}">
+        {% csrf_token %}
+        <input type="hidden" name="template" value="{{ template.pk }}">
+        <button type="submit" class="btn btn--primary"{% if not items %} disabled{% endif %}>Start this workout</button>
+      </form>
+      <form method="post" action="{% url 'workout_template_copy' template.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--secondary">{% if editable %}Duplicate{% else %}Copy to my templates{% endif %}</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="card card--wide stack" aria-labelledby="items-heading">
+    <h2 id="items-heading">Exercises</h2>
+    {% if items %}
+      <ol class="template-items">
+        {% for row in items %}
+          {% with item=row.item %}
+          <li class="template-item" id="item-{{ item.pk }}">
+            <div class="template-item__name">
+              <strong>{{ item.exercise.name }}</strong>
+              <span class="text-muted text-sm">{{ item.exercise.get_category_display }}</span>
+            </div>
+            {% if editable %}
+              <form method="post" action="{% url 'workout_template_item' item.pk %}" class="template-item__form">
+                {% csrf_token %}
+                <div class="form-field">
+                  <label for="{{ row.form.target_sets.id_for_label }}">Sets</label>
+                  {{ row.form.target_sets }}
+                </div>
+                <div class="form-field">
+                  <label for="{{ row.form.target_reps.id_for_label }}">{% if item.exercise.tracking == "time" %}Seconds{% else %}Reps{% endif %}</label>
+                  {{ row.form.target_reps }}
+                </div>
+                <button type="submit" class="btn btn--secondary btn--sm">Save<span class="visually-hidden"> {{ item.exercise.name }}</span></button>
+              </form>
+              <form method="post" action="{% url 'workout_template_item_remove' item.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn--ghost btn--sm">Remove<span class="visually-hidden"> {{ item.exercise.name }}</span></button>
+              </form>
+            {% else %}
+              <span class="template-item__target">{{ item.target_sets }} × {{ item.target_reps }}{% if item.exercise.tracking == "time" %} s{% endif %}</span>
+            {% endif %}
+          </li>
+          {% endwith %}
+        {% endfor %}
+      </ol>
+    {% else %}
+      <div class="empty-state"><p>No exercises yet. Add the first one below.</p></div>
+    {% endif %}
+
+    {% if editable %}
+      <form method="post" action="{% url 'workout_template_add' template.pk %}" class="add-row">
+        {% csrf_token %}
+        <div class="form-field">
+          <label for="template-add-exercise">Add an exercise</label>
+          <select id="template-add-exercise" name="exercise" required>
+            <option value="">Choose an exercise…</option>
+            {% regroup exercises by category as groups %}
+            {% for group in groups %}
+              <optgroup label="{{ categories|get_item:group.grouper }}">
+                {% for exercise in group.list %}<option value="{{ exercise.pk }}">{{ exercise.name }}{% if exercise.owner_id %} (yours){% endif %}</option>{% endfor %}
+              </optgroup>
+            {% endfor %}
+          </select>
+        </div>
+        <button type="submit" class="btn btn--secondary">Add</button>
+      </form>
+      <p class="text-sm"><a href="{% url 'exercise_create' %}">Can't find it? Create your own exercise.</a></p>
+    {% endif %}
+  </section>
+
+  {% if editable %}
+    <section class="card card--wide stack" aria-labelledby="details-heading">
+      <h2 id="details-heading">Name and description</h2>
+      <form method="post" class="form" novalidate>
+        {% csrf_token %}
+        {% include "core/_form_fields.html" %}
+        <div class="cluster cluster--between">
+          <button type="submit" class="btn btn--secondary">Save</button>
+        </div>
+      </form>
+      <form method="post" action="{% url 'workout_template_delete' template.pk %}" data-confirm="Delete the template {{ template.name }}? Workouts you logged from it stay in your history." data-confirm-label="Delete template">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--danger">Delete template</button>
+      </form>
+    </section>
+  {% endif %}
+</div>
+{% include "workouts/_confirm_dialog.html" %}
+{% endblock %}

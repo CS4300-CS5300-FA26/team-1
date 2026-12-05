@@ -2,7 +2,7 @@
 
 Meal plans also have an in-flight limit (`meal_plan_slot`): how many can be made at once.
 
-See ADR-006, ADR-010, ADR-014, ADR-016, ADR-017, and ADR-018.
+See ADR-006, ADR-010, ADR-014, ADR-016, ADR-017, ADR-018, and ADR-021.
 """
 
 import hashlib
@@ -33,6 +33,7 @@ MEAL_PLAN_RUNNING_USER = 'meal-plan-running'  # meal plans being made right now 
 MEAL_PLAN_RUNNING_ALL = 'meal-plan-running-all'  # meal plans being made right now for everyone (ADR-016)
 EMAIL_RECIPIENT = 'email-recipient'  # account emails sent to one address (ADR-017)
 EMAIL_REQUEST_IP = 'email-request-ip'  # "forgot password" and "resend confirmation" requests from one IP (ADR-018)
+WORKOUT_START_USER = 'workout-start'  # workouts started by one user (ADR-021)
 
 THROTTLED_MESSAGE = 'Too many attempts. Please wait a while and try again.'
 
@@ -208,6 +209,14 @@ def acquire_meal_plan(user_id):
     wait = acquire((MEAL_PLAN_USER, _digest(str(user_id)), 'meal_plan'))
     if wait:
         logger.warning('New meal plan throttled for user=%s', _safe_for_log(user_id))
+    return wait
+
+
+def acquire_workout_start(user_id):
+    """Count a workout about to be started. Returns 0 or the seconds to wait."""
+    wait = acquire((WORKOUT_START_USER, _digest(str(user_id)), 'workout_start'))
+    if wait:
+        logger.warning('Workout start throttled for user=%s', _safe_for_log(user_id))
     return wait
 
 

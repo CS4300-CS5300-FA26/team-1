@@ -27,7 +27,10 @@
                 </thead>
                 <tbody>
                   {% for exercise in day.exercises %}
-                    <tr><td>{{ exercise.name }}</td><td class="data-table__num">{{ exercise.sets }}</td><td class="data-table__num">{{ exercise.reps }}</td></tr>
+                    <tr>
+                      <td>{{ exercise.name }}{% if exercise.progress %}<span class="level-up"><span class="level-up__badge">Level up</span> {{ exercise.progress }}</span>{% endif %}</td>
+                      <td class="data-table__num">{{ exercise.sets }}</td><td class="data-table__num">{{ exercise.reps }}</td>
+                    </tr>
                   {% endfor %}
                 </tbody>
               </table>

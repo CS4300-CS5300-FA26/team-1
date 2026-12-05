@@ -1,0 +1,23 @@
+{% comment %}
+Rest timer (logger.js). Hidden until a set is ticked done with the timer on. It counts down from the exercise's rest
+time and beeps when it ends. The countdown itself isn't announced every second: the live region below says when rest
+starts and when it ends. Non-modal, so the rest of the page stays usable.
+{% endcomment %}
+<div class="rest-timer" role="region" aria-labelledby="rest-timer-label" data-rest-timer hidden>
+  <div class="rest-timer__inner">
+    <svg class="rest-timer__ring" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <circle class="rest-timer__track" cx="24" cy="24" r="21"></circle>
+      <circle class="rest-timer__progress" cx="24" cy="24" r="21" pathLength="100" data-rest-ring></circle>
+    </svg>
+    <div class="rest-timer__text">
+      <p class="rest-timer__label" id="rest-timer-label">Rest</p>
+      <p class="rest-timer__time" data-rest-time>0:00</p>
+    </div>
+    <div class="rest-timer__actions">
+      <button type="button" class="btn btn--secondary btn--sm" data-rest-adjust="-15" aria-label="15 seconds less">−15 s</button>
+      <button type="button" class="btn btn--secondary btn--sm" data-rest-adjust="15" aria-label="15 seconds more">+15 s</button>
+      <button type="button" class="btn btn--primary btn--sm" data-rest-skip>Skip</button>
+    </div>
+  </div>
+</div>
+<p class="visually-hidden" aria-live="polite" data-rest-announce></p>

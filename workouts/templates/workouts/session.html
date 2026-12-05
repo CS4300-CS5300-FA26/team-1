@@ -1,0 +1,196 @@
+{% extends "core/base.html" %}
+{% load static workouts %}
+{% block title %}{% if session.is_active %}Logging: {{ session.name }}{% elif editing %}Editing {{ session.name }}{% else %}{{ session.name }}, {{ session.started_at|date:"M j" }}{% endif %} | Workouts | FitPro{% endblock %}
+{% block extra_head %}
+  <script src="{% static 'workouts/confirm.js' %}" defer></script>
+  {% if editing %}<script src="{% static 'workouts/logger.js' %}" defer></script>{% endif %}
+{% endblock %}
+{% block body %}
+<div class="container logger stack" data-logger{% if session.is_active %} data-live{% endif %}>
+  <p class="eyebrow mb-0"><a href="{% url 'workouts' %}">Workouts</a>{% if not session.is_active %} / <a href="{% url 'workout_history' %}">History</a>{% endif %}</p>
+
+  <section class="card card--wide card--tinted logger__header" aria-labelledby="session-title">
+    <p class="eyebrow mb-0">
+      {% if session.is_active %}<span class="live-dot" aria-hidden="true"></span>In progress · started {{ session.started_at|time:"g:i A" }}
+      {% else %}{{ session.started_at|date:"l, F j, Y" }}{% endif %}
+    </p>
+    <h1 class="card__title" id="session-title">{{ session.name }}</h1>
+    <dl class="stat-chips">
+      <div><dt>{% if session.is_active %}So far{% else %}Duration{% endif %}</dt><dd>{{ summary.duration|duration }}</dd></div>
+      <div><dt>Exercises</dt><dd>{{ blocks|length }}</dd></div>
+      <div><dt>Sets done</dt><dd data-sets-done>{{ summary.sets }}</dd></div>
+      <div><dt>Volume</dt><dd>{{ summary.volume|pounds }} lb</dd></div>
+    </dl>
+    {% if session.notes and not editing %}<p class="mt-4 mb-0">{{ session.notes|linebreaksbr }}</p>{% endif %}
+    {% if session.is_active %}
+      {# Only shown with JavaScript: the rest timer and its sound run in the browser. #}
+      <div class="cluster mt-4" data-timer-settings hidden>
+        <label class="switch"><input type="checkbox" role="switch" data-setting="rest-timer" checked><span class="switch__track" aria-hidden="true"></span>Rest timer</label>
+        <label class="switch"><input type="checkbox" role="switch" data-setting="rest-sound" checked><span class="switch__track" aria-hidden="true"></span>Sound when rest ends</label>
+      </div>
+    {% endif %}
+  </section>
+
+  {% if editing and not session.is_active %}
+    <div class="alert alert--info" role="status">You're editing a logged workout. Changes save as you make them. <a href="{% url 'workout_session' session.pk %}">Done editing</a></div>
+  {% endif %}
+
+  {% for block in blocks %}
+    {% with entry=block.entry %}
+    <section class="card card--wide exercise-block" id="entry-{{ entry.pk }}" aria-labelledby="entry-{{ entry.pk }}-title"
+             data-entry data-rest-seconds="{{ entry.rest_seconds }}" data-exercise-name="{{ entry.exercise.name }}">
+      <div class="exercise-block__head">
+        <div>
+          <h2 class="exercise-block__title" id="entry-{{ entry.pk }}-title">{{ entry.exercise.name }}</h2>
+          <p class="text-muted text-sm mb-0">{{ entry.exercise.get_category_display }}{% if not editing %} · {{ block.done_sets }} set{{ block.done_sets|pluralize }}{% if block.volume %} · {{ block.volume|pounds }} lb{% endif %}{% endif %}</p>
+        </div>
+        {% if editing %}
+          <form method="post" action="{% url 'workout_remove_entry' entry.pk %}" data-confirm="Remove {{ entry.exercise.name }} and its sets from this workout?" data-confirm-label="Remove exercise">
+            {% csrf_token %}
+            <button type="submit" class="btn btn--ghost btn--sm">Remove<span class="visually-hidden"> {{ entry.exercise.name }}</span></button>
+          </form>
+        {% endif %}
+      </div>
+
+      {% if editing %}
+        <div class="table-scroll">
+          <table class="set-table" aria-labelledby="entry-{{ entry.pk }}-title">
+            <thead>
+              <tr>
+                <th scope="col">Set</th>
+                <th scope="col">Previous</th>
+                {% if entry.exercise.tracking == "time" %}
+                  <th scope="col">Seconds</th>
+                {% else %}
+                  {% if entry.exercise.tracking == "weight_reps" %}<th scope="col">lb</th>{% endif %}
+                  <th scope="col">Reps</th>
+                {% endif %}
+                <th scope="col">Done</th>
+                {% if not session.is_active %}<th scope="col"><span class="visually-hidden">Remove</span></th>{% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in block.rows %}
+                <tr class="set-row{% if row.set.completed %} set-row--done{% endif %}" data-set-row>
+                  <th scope="row" class="set-row__number">{{ row.number }}</th>
+                  <td class="set-row__previous">{{ row.previous|default:"—" }}</td>
+                  {% for field in row.form.visible_fields %}
+                    {% if field.name != "completed" %}
+                      <td>
+                        <label class="visually-hidden" for="{{ field.id_for_label }}">Set {{ row.number }} {{ field.label|lower }}</label>
+                        {{ field }}
+                      </td>
+                    {% endif %}
+                  {% endfor %}
+                  <td>
+                    <form id="set-form-{{ row.set.pk }}" method="post" action="{% url 'workout_update_set' row.set.pk %}" data-set-form>{% csrf_token %}</form>
+                    <label class="set-check">
+                      <input type="checkbox" name="set-{{ row.set.pk }}-completed" form="set-form-{{ row.set.pk }}" {% if row.set.completed %}checked{% endif %} data-set-done>
+                      <span class="set-check__box" aria-hidden="true"></span>
+                      <span class="visually-hidden">Set {{ row.number }} done</span>
+                    </label>
+                    <noscript><button type="submit" form="set-form-{{ row.set.pk }}" class="btn btn--secondary btn--sm">Save</button></noscript>
+                  </td>
+                  {% if not session.is_active %}
+                    <td>
+                      <form method="post" action="{% url 'workout_delete_set' row.set.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn--ghost btn--icon btn--sm" aria-label="Remove set {{ row.number }}">×</button>
+                      </form>
+                    </td>
+                  {% endif %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="form-error" role="alert" data-set-error hidden></p>
+        <div class="exercise-block__foot">
+          <form method="post" action="{% url 'workout_add_set' entry.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn--secondary btn--sm">+ Add set</button>
+          </form>
+          {% if session.is_active %}
+            <form method="post" action="{% url 'workout_update_rest' entry.pk %}" class="rest-picker" data-rest-form>
+              {% csrf_token %}
+              <label for="{{ block.rest_form.rest_seconds.id_for_label }}">Rest</label>
+              {{ block.rest_form.rest_seconds }}
+              <noscript><button type="submit" class="btn btn--ghost btn--sm">Set</button></noscript>
+            </form>
+          {% endif %}
+        </div>
+      {% else %}
+        <ol class="set-summary">
+          {% for row in block.rows %}
+            {% if row.set.completed %}<li>{{ row.set|set_text }}</li>{% endif %}
+          {% endfor %}
+        </ol>
+      {% endif %}
+    </section>
+    {% endwith %}
+  {% empty %}
+    <div class="empty-state">
+      <p>No exercises yet. Add your first one to start logging sets.</p>
+      {% if editing %}<a class="btn btn--primary" href="{% url 'workout_add_exercise' session.pk %}">Add an exercise</a>{% endif %}
+    </div>
+  {% endfor %}
+
+  {% if editing %}
+    <div class="cluster">
+      <a class="btn btn--secondary" href="{% url 'workout_add_exercise' session.pk %}">+ Add exercise</a>
+    </div>
+    <details class="disclosure">
+      <summary class="disclosure__summary">{% if session.is_active %}Rename or add notes{% else %}Name, date and notes{% endif %}</summary>
+      <div class="disclosure__body">
+        <form method="post" action="{% url 'workout_details' session.pk %}" class="form" novalidate>
+          {% csrf_token %}
+          {% include "core/_form_fields.html" with form=details_form %}
+          <div><button type="submit" class="btn btn--secondary">Save details</button></div>
+        </form>
+      </div>
+    </details>
+  {% endif %}
+
+  {% if session.is_active %}
+    <div class="logger__bar">
+      <form method="post" action="{% url 'workout_cancel' session.pk %}"
+            data-confirm="Cancel this workout? Everything you logged in it will be discarded. This can't be undone." data-confirm-label="Discard workout">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--danger">Cancel workout</button>
+      </form>
+      <form method="post" action="{% url 'workout_finish' session.pk %}" class="logger__finish">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--primary btn--lg btn--block">Finish workout</button>
+      </form>
+    </div>
+    <p class="text-muted text-sm text-center">Finishing saves the sets you ticked as done; unticked sets are left out.</p>
+  {% else %}
+    <div class="cluster">
+      {% if not editing %}<a class="btn btn--primary" href="{% url 'workout_session' session.pk %}?edit=1">Edit workout</a>{% endif %}
+      <form method="post" action="{% url 'workout_delete' session.pk %}"
+            data-confirm="Delete this workout from your history? This can't be undone." data-confirm-label="Delete workout">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--danger">Delete workout</button>
+      </form>
+    </div>
+    {% if blocks %}
+      <details class="disclosure">
+        <summary class="disclosure__summary">Save as a template</summary>
+        <div class="disclosure__body">
+          <p class="text-muted">Start future workouts with these exercises and set counts.</p>
+          <form method="post" action="{% url 'workout_save_template' session.pk %}" class="form" novalidate>
+            {% csrf_token %}
+            {% include "core/_form_fields.html" with form=save_template_form %}
+            <div><button type="submit" class="btn btn--secondary">Save template</button></div>
+          </form>
+        </div>
+      </details>
+    {% endif %}
+  {% endif %}
+
+  {% if session.is_active %}
+    {% include "workouts/_rest_timer.html" %}
+  {% endif %}
+</div>
+{% include "workouts/_confirm_dialog.html" %}
+{% endblock %}

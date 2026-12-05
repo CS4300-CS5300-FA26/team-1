@@ -1,0 +1,13 @@
+<li class="card template-card">
+  <div class="template-card__head">
+    <h3 class="template-card__title"><a href="{% url 'workout_template' template.pk %}">{{ template.name }}</a></h3>
+    {% if not template.owner_id %}<span class="badge">Example</span>{% endif %}
+  </div>
+  {% if template.description %}<p class="text-muted text-sm">{{ template.description }}</p>{% endif %}
+  <p class="text-sm">{{ template.exercise_count }} exercise{{ template.exercise_count|pluralize }}{% if template.items.all %}: {% for item in template.items.all|slice:":3" %}{{ item.exercise.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if template.exercise_count > 3 %}, …{% endif %}{% endif %}</p>
+  <form method="post" action="{% url 'workout_start' %}" class="template-card__action">
+    {% csrf_token %}
+    <input type="hidden" name="template" value="{{ template.pk }}">
+    <button type="submit" class="btn btn--primary btn--sm btn--block"{% if active %} disabled aria-describedby="active-heading"{% endif %}>Start<span class="visually-hidden"> {{ template.name }}</span></button>
+  </form>
+</li>
