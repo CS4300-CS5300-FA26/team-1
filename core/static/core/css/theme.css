@@ -1776,6 +1776,10 @@ input[type="radio"] {
 /* A stat aligned with the start of its column instead of the end. */
 .stat--start { text-align: left; }
 
+/* Links inside an alert (an error summary's links to its fields) take the alert's own text colour, which passes on
+   its tint, and stay underlined. */
+.alert a { color: inherit; font-weight: 700; }
+
 /* A short bullet list inside an alert. */
 .alert .alert__list {
   display: grid;

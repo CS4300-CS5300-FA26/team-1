@@ -10,7 +10,7 @@
       <p class="card__subtitle">{{ step.lede }}</p>
       <form method="post" class="form" novalidate>
         {% csrf_token %}
-        {% if form.non_field_errors %}<div class="alert alert--error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {% include "core/_error_summary.html" %}
         {% if step.slug == "body" %}
           <fieldset class="form-field form-fieldset">
             <legend>Height</legend>
@@ -24,7 +24,7 @@
           {% include "core/_form_field.html" with field=form.weekly_food_budget unit="$" prefix=True %}
           {% include "core/_form_field.html" with field=form.planned_meals %}
         {% else %}
-          {% include "core/_form_fields.html" %}
+          {% include "core/_form_fields.html" with hide_non_field_errors=True %}
         {% endif %}
         <div class="wizard__actions">
           {% if previous %}

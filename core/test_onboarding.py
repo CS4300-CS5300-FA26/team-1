@@ -312,6 +312,10 @@ class MissingAnswerTests(OnboardingTestBase):
         self.assertEqual(response.status_code, 200)  # re-rendered, not redirected
         self.assertContains(response, 'Weekly food budget is required.')
         self.assertContains(response, 'aria-invalid="true"')
+        # An announced summary links to the field, so screen-reader users hear why the step didn't advance (PR #71).
+        self.assertContains(response, '<div class="alert alert--error" role="alert">')
+        self.assertContains(response, 'One answer needs fixing:')
+        self.assertContains(response, '<a href="#id_weekly_food_budget">Weekly food budget ($)</a>')
         # The meals on this screen and every earlier answer are still filled in.
         self.assertCountEqual(response.context['form']['planned_meals'].value(), ['breakfast', 'dinner'])
         answers = self.client.session[SESSION_KEY]['answers']
@@ -629,7 +633,9 @@ class ProfileSettingsTests(OnboardingTestBase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Some answers need fixing.')
+        self.assertContains(response, 'answers need fixing:')
+        self.assertContains(response, 'role="alert"')
+        self.assertContains(response, '<a href="#id_goal_0">Your goal</a>')
         for field in ('goal', 'height_feet', 'weight', 'equipment', 'experience_level', 'weekly_food_budget'):
             self.assertIn(field, response.context['form'].errors)
         self.assertEqual(UserProfile.objects.get(user=user).goal, 'build_muscle')
