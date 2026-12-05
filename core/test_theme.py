@@ -158,7 +158,9 @@ class ThemeMotionTests(SimpleTestCase):
     def test_only_loading_indicators_loop(self):
         loops = re.findall(r'animation\s*:[^;]*infinite', self.motion_block)
         self.assertEqual(len(loops), 1)
-        self.assertIn('pulse', loops[0])
+        # The Spotify pill's 'checking' pulse; e2e/test_spotify.py reads this keyframe name in the browser.
+        self.assertIn('connection-pulse', loops[0])
+        self.assertIn('@keyframes connection-pulse', self.css)
 
     def test_reduced_motion_safety_net_is_kept(self):
         reduced = _block(self.css, '@media (prefers-reduced-motion: reduce)')

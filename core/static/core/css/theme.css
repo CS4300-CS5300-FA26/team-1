@@ -1898,7 +1898,7 @@ input[type="radio"] {
 
   /* Loading indicator: the only looping animation, and it stops as soon as the check finishes. */
   .connection-pill[data-state="checking"] .connection-pill__dot {
-    animation: pulse 1.2s ease-in-out infinite;
+    animation: connection-pulse 1.2s ease-in-out infinite;
   }
 
   .nav-toggle__bars,
@@ -1925,7 +1925,8 @@ input[type="radio"] {
   to { opacity: 1; transform: none; }
 }
 
-@keyframes pulse {
+/* Named for the Spotify connection pill; e2e/test_spotify.py checks the name, so keep it. */
+@keyframes connection-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
