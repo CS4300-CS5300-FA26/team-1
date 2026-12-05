@@ -1,0 +1,25 @@
+{% extends "core/base.html" %}
+{% block title %}Review your answers | Get started | FitPro{% endblock %}
+{% block body %}
+  <div class="card wizard">
+    {% include "core/onboarding/_header.html" %}
+    <div class="wizard__body animate-rise">
+      <h1 class="wizard__title">Looking good! Ready to go?</h1>
+      <p class="card__subtitle">Check your answers. {% if redo %}Finishing replaces your current settings; your workout plan and macro targets use them from next week.{% else %}You can change any of them later from your profile.{% endif %}</p>
+      <dl class="summary-list stagger">
+        {% for row in rows %}
+          <div class="summary-list__row">
+            <dt>{{ row.step.nav_label }}</dt>
+            <dd>{{ row.values|join:" · " }}</dd>
+            <dd class="summary-list__action"><a href="{% url 'onboarding_step' row.step.slug %}">Change<span class="visually-hidden"> {{ row.step.nav_label|lower }}</span></a></dd>
+          </div>
+        {% endfor %}
+      </dl>
+      <form method="post" class="wizard__actions">
+        {% csrf_token %}
+        <a class="btn btn--secondary" href="{% url 'onboarding_step' last_step.slug %}">Back</a>
+        <button type="submit" class="btn btn--primary btn--lg">{% if redo %}Save my new settings{% else %}Finish and build my plan{% endif %}</button>
+      </form>
+    </div>
+  </div>
+{% endblock %}

@@ -169,7 +169,8 @@ def step_set_password(context):
 
 @then('I am taken to the onboarding questionnaire')
 def step_taken_to_onboarding(context):
-    context.test.assertRedirects(context.response, reverse('onboarding'))
+    # /onboarding/ sends the user on to the wizard's first question.
+    context.test.assertRedirects(context.response, reverse('onboarding'), target_status_code=302)
 
 
 @then('I can also log in with my email and that password')

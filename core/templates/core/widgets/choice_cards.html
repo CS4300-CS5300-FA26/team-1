@@ -1,0 +1,3 @@
+{% comment %}Choice cards: Django's multiple_input.html without the option wrapper divs, so the cards sit in one grid.{% endcomment %}{% with id=widget.attrs.id %}<div{% if id %} id="{{ id }}"{% endif %} class="choice-cards{% if widget.attrs.class %} {{ widget.attrs.class }}{% endif %}">{% for group, options, index in widget.optgroups %}{% for option in options %}
+  {% include option.template_name with widget=option %}{% endfor %}{% endfor %}
+</div>{% endwith %}

@@ -44,6 +44,7 @@ TOKEN_PAIRS = [
     ('--color-border-strong', '--color-surface-raised', NON_TEXT),
     ('--color-focus', '--color-bg', NON_TEXT),
     ('--color-focus', '--color-surface', NON_TEXT),
+    ('--color-inverse-text', '--color-inverse-bg', TEXT),
 ]
 
 # Gradients that carry --color-on-brand text: every stop must pass against it.

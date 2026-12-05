@@ -1,35 +1,171 @@
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.http import Http404
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_GET, require_POST
 
-from .forms import OnboardingForm
+from . import onboarding as wizard
+from .forms import ProfileSettingsForm
 from .models import UserProfile
 
 
 def home(request):
+    """The landing page: what FitPro does, for visitors and signed-in users alike."""
     return render(request, 'core/home.html')
 
 
-@login_required
-def onboarding(request):
-    """Onboarding questionnaire. Saves the answers, marks onboarding done, goes to the dashboard."""
+def _profile(request):
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
-    if profile.onboarding_completed:
-        return redirect('dashboard')
+    return profile
 
-    # A bound form that fails validation re-renders with the user's other answers filled in.
-    form = OnboardingForm(request.POST or None, instance=profile)
+
+def _active_draft(request, profile):
+    """The wizard's draft, starting one for a user who hasn't onboarded. None means "send them to the dashboard"."""
+    draft = wizard.get_draft(request.session)
+    if profile.onboarding_completed:
+        # A finished user only sees the wizard after choosing "Redo onboarding" on their profile.
+        return draft if draft and draft.get('redo') else None
+    return draft or wizard.start_draft(request.session)
+
+
+def _step_list(draft, current_slug):
+    first_open = wizard.first_unanswered_step(draft)
+    reachable_until = wizard.STEPS.index(first_open) if first_open else len(wizard.STEPS)
+    return [
+        {
+            'step': step,
+            'current': step.slug == current_slug,
+            'answered': wizard.step_is_answered(draft, step),
+            'reachable': index <= reachable_until,
+        }
+        for index, step in enumerate(wizard.STEPS)
+    ]
+
+
+@login_required
+@require_GET
+def onboarding(request):
+    """Start or resume the onboarding wizard at the first unanswered question."""
+    profile = _profile(request)
+    draft = _active_draft(request, profile)
+    if draft is None:
+        return redirect('dashboard')
+    step = wizard.first_unanswered_step(draft)
+    return redirect('onboarding_step', step.slug) if step else redirect('onboarding_review')
+
+
+@login_required
+def onboarding_step(request, step):
+    """One question of the wizard. A valid answer is kept in the session and the next question is shown."""
+    current = wizard.STEPS_BY_SLUG.get(step)
+    if current is None:
+        raise Http404('No such onboarding step.')
+    profile = _profile(request)
+    draft = _active_draft(request, profile)
+    if draft is None:
+        return redirect('dashboard')
+    # Steps are answered in order; jumping ahead lands on the first one still open.
+    first_open = wizard.first_unanswered_step(draft)
+    if first_open and wizard.STEPS.index(current) > wizard.STEPS.index(first_open):
+        return redirect('onboarding_step', first_open.slug)
+
+    index = wizard.STEPS.index(current)
+    # An empty POST (nothing ticked) is still a submission, so test the method rather than the data.
+    data = request.POST if request.method == 'POST' else None
+    form = current.form_class(data, initial=wizard.step_initial(draft, current))
     if request.method == 'POST' and form.is_valid():
+        wizard.save_step_answers(request.session, draft, current, form.cleaned_data)
+        upcoming = wizard.first_unanswered_step(draft)
+        return redirect('onboarding_step', upcoming.slug) if upcoming else redirect('onboarding_review')
+    return render(
+        request,
+        'core/onboarding/step.html',
+        {
+            'form': form,
+            'step': current,
+            'number': index + 1,
+            'total': len(wizard.STEPS),
+            'previous': wizard.STEPS[index - 1] if index else None,
+            'is_last': index == len(wizard.STEPS) - 1,
+            'step_list': _step_list(draft, current.slug),
+            'redo': draft.get('redo', False),
+        },
+    )
+
+
+@login_required
+def onboarding_review(request):
+    """Every answer on one screen. Finishing re-checks them all and saves the profile in one write."""
+    profile = _profile(request)
+    draft = _active_draft(request, profile)
+    if draft is None:
+        return redirect('dashboard')
+    open_step = wizard.first_unanswered_step(draft)
+    if open_step:
+        return redirect('onboarding_step', open_step.slug)
+
+    redo = bool(draft.get('redo'))
+    if request.method == 'POST':
+        form = wizard.full_form(draft, profile)
+        if not form.is_valid():
+            # Only a tampered or outdated session gets here: every step was checked when it was answered.
+            bad_step = wizard.step_for_field(next(iter(form.errors)))
+            for name in bad_step.fields:
+                draft['answers'].pop(name, None)
+            request.session[wizard.SESSION_KEY] = draft
+            messages.error(request, 'Please answer this question again.')
+            return redirect('onboarding_step', bad_step.slug)
         profile = form.save(commit=False)
         profile.onboarding_completed = True
         profile.save()
+        wizard.clear_draft(request.session)
+        if redo:
+            messages.success(
+                request, 'Your settings are updated. Your workout plan and macro targets use them from next week.'
+            )
+        else:
+            messages.success(request, "You're all set! Here's your dashboard.")
         return redirect('dashboard')
-    return render(request, 'core/onboarding.html', {'form': form})
+
+    return render(
+        request,
+        'core/onboarding/review.html',
+        {
+            'rows': wizard.review_rows(draft),
+            'last_step': wizard.STEPS[-1],
+            'total': len(wizard.STEPS),
+            'number': None,
+            'step_list': _step_list(draft, None),
+            'redo': redo,
+        },
+    )
+
+
+@login_required
+@require_POST
+def onboarding_restart(request):
+    """Start the wizard over with no answers. A finished user keeps their settings until they finish the new run."""
+    profile = _profile(request)
+    wizard.start_draft(request.session, redo=profile.onboarding_completed)
+    return redirect('onboarding_step', wizard.STEPS[0].slug)
+
+
+@login_required
+@require_POST
+def onboarding_cancel(request):
+    """Leave a redo without changing anything."""
+    wizard.clear_draft(request.session)
+    profile = _profile(request)
+    if not profile.onboarding_completed:
+        return redirect('onboarding')
+    messages.info(request, 'Onboarding cancelled. Your settings are unchanged.')
+    return redirect('user_profile')
 
 
 @login_required
 def dashboard(request):
     """Dashboard with the profile summary. Sends users who haven't onboarded back to the questionnaire."""
-    profile, _ = UserProfile.objects.get_or_create(user=request.user)
+    profile = _profile(request)
     if not profile.onboarding_completed:
         return redirect('onboarding')
     return render(request, 'core/dashboard.html', {'profile': profile})
@@ -37,8 +173,21 @@ def dashboard(request):
 
 @login_required
 def user_profile_view(request):
-    # Only ever the signed-in user's own profile: plans and history are private.
-    user_profile = UserProfile.objects.filter(user=request.user)
+    """The signed-in user's own profile only: plans and history are private."""
+    return render(request, 'core/display_user_info.html', {'profile': _profile(request)})
 
-    context = {'users': user_profile}
-    return render(request, 'core/display_user_info.html', context)
+
+@login_required
+def edit_profile(request):
+    """Change the onboarding answers directly, all on one page."""
+    profile = _profile(request)
+    if not profile.onboarding_completed:
+        return redirect('onboarding')
+    form = ProfileSettingsForm(request.POST if request.method == 'POST' else None, instance=profile)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(
+            request, 'Your settings are saved. Your workout plan and macro targets use them from next week.'
+        )
+        return redirect('user_profile')
+    return render(request, 'core/profile_edit.html', {'form': form})

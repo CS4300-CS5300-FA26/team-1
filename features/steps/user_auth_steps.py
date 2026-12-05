@@ -70,7 +70,8 @@ def step_open_confirmation_link(context):
 
 @then('I am logged in and taken to the onboarding questionnaire')
 def step_logged_in_and_onboarding(context):
-    context.test.assertRedirects(context.response, reverse('onboarding'))
+    # /onboarding/ sends the user on to the wizard's first question.
+    context.test.assertRedirects(context.response, reverse('onboarding'), target_status_code=302)
     context.test.assertIn('_auth_user_id', context.test.client.session)
 
 

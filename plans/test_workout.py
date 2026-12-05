@@ -73,7 +73,7 @@ class StartWorkoutTests(WorkoutTestBase):
 
     def test_unfinished_onboarding_goes_to_onboarding(self):
         self.client.force_login(self.make_user('newbie', completed=False))
-        self.assertRedirects(self.client.post(reverse('start_workout')), reverse('onboarding'))
+        self.assertRedirects(self.client.post(reverse('start_workout')), reverse('onboarding'), target_status_code=302)
 
     def test_playing_redirects_to_the_workout_screen_with_the_playlist(self):
         self.link()
