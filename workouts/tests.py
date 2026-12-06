@@ -100,7 +100,7 @@ class AccessTests(WorkoutTestBase):
             ('post', reverse('workout_update_set', args=[their_set.pk]), {f'set-{their_set.pk}-reps': '99'}),
             ('post', reverse('workout_delete_set', args=[their_set.pk]), {}),
             ('post', reverse('workout_add_set', args=[their_entry.pk]), {}),
-            ('post', reverse('workout_remove_entry', args=[their_entry.pk]), {}),
+            ('post', reverse('workout_remove_entry', args=[their_entry.pk]), {'confirmed': 'yes'}),
             (
                 'post',
                 reverse('workout_update_rest', args=[their_entry.pk]),
@@ -291,7 +291,13 @@ class LoggingTests(WorkoutTestBase):
         self.assertEqual(self.entry.sets.count(), 5)
         self.client.post(reverse('workout_delete_set', args=[self.first.pk]))
         self.assertEqual(self.entry.sets.count(), 4)
-        self.client.post(reverse('workout_remove_entry', args=[self.entry.pk]))
+        url = reverse('workout_remove_entry', args=[self.entry.pk])
+        # Regression (PR #72 review): without JavaScript's dialog the first POST removed it without asking.
+        response = self.client.post(url)
+        self.assertContains(response, 'Remove Barbell Bench Press?')
+        self.assertContains(response, 'name="confirmed" value="yes"')
+        self.assertTrue(SessionExercise.objects.filter(pk=self.entry.pk).exists())
+        self.client.post(url, {'confirmed': 'yes'})
         self.assertFalse(SessionExercise.objects.filter(pk=self.entry.pk).exists())
 
     def test_picker_lists_built_in_and_own_exercises_with_filters(self):

@@ -426,8 +426,18 @@ def _catalog_context(request):
 @login_required
 @require_POST
 def remove_entry(request, pk):
+    """Take an exercise and its sets out of a workout, after confirmation."""
     entry = _owned_entry(request, pk)
     session = entry.session
+    if not _confirmed(request):
+        return _confirm_page(
+            request,
+            title=f'Remove {entry.exercise.name}?',
+            message='It and its sets will be removed from this workout.',
+            action=reverse('workout_remove_entry', args=[entry.pk]),
+            confirm_label='Remove exercise',
+            cancel_url=_session_url(session, entry, edit=not session.is_active),
+        )
     entry.delete()
     messages.info(request, f'{entry.exercise.name} removed from this workout.')
     return _back_to_session(session)
