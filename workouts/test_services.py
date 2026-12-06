@@ -1,11 +1,13 @@
 """Workout logging rules (story D-9): the catalog, history prefill, finishing, templates, and plan progress."""
 
+import threading
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from unittest import mock, skipUnless
 
 from django.contrib.auth.models import User
-from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.db import IntegrityError, connection, transaction
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
 from plans.generator import EXERCISES as PLAN_EXERCISES
@@ -15,6 +17,8 @@ from .catalog import EXERCISES, TEMPLATES, sync_catalog
 from .models import (
     MAX_ENTRIES_PER_SESSION,
     MAX_SETS_PER_ENTRY,
+    MAX_TEMPLATE_SETS,
+    MAX_TEMPLATES,
     Exercise,
     ExerciseSet,
     SessionExercise,
@@ -225,6 +229,12 @@ class TemplateRuleTests(TestCase):
         item = template.items.get()
         self.assertEqual((item.exercise.name, item.target_sets, item.target_reps), ('Push-Up', 2, 15))
 
+    def test_template_from_a_long_session_caps_the_set_count(self):
+        # Regression (PR #72 review): a workout can log up to 20 sets, but a template's target is at most 10.
+        session = log_workout(self.user, catalog('Push-Up'), [(None, 12, None, True)] * MAX_SETS_PER_ENTRY)
+        item = services.template_from_session(self.user, session, 'Long day').items.get()
+        self.assertEqual(item.target_sets, MAX_TEMPLATE_SETS)
+
     def test_template_cap(self):
         for number in range(services.MAX_TEMPLATES):
             WorkoutTemplate.objects.create(owner=self.user, name=f'T{number}')
@@ -234,6 +244,69 @@ class TemplateRuleTests(TestCase):
     def test_name_taken_includes_built_ins(self):
         self.assertTrue(services.name_taken(Exercise, self.user, '  plank '))
         self.assertFalse(services.name_taken(Exercise, self.user, 'Zercher Squat'))
+
+
+class CapLockTests(TestCase):
+    """Each capped insert locks the row the cap belongs to (PR #72 review: concurrent requests could pass the count)."""
+
+    def test_every_capped_insert_locks_its_parent(self):
+        user = make_user()
+        session = log_workout(user, catalog('Push-Up'), [(None, 10, None, True)], finished=False)
+        entry = session.entries.get()
+        template = WorkoutTemplate.objects.create(owner=user, name='Mine')
+        with mock.patch.object(services, '_lock', wraps=services._lock) as lock:
+            services.add_exercise(session, catalog('Plank'))
+            services.add_set(entry)
+            services.add_template_item(template, catalog('Plank'))
+            with transaction.atomic():
+                services.check_can_create_exercise(user)
+            services.copy_template(user, template)
+            services.template_from_session(user, session, 'From workout')
+        self.assertEqual([call.args[0] for call in lock.call_args_list], [session, entry, template, user, user, user])
+
+
+@skipUnless(connection.features.has_select_for_update, 'Needs row locks (PostgreSQL, as in CI and production).')
+class CapRaceTests(TransactionTestCase):
+    def test_a_second_request_waits_and_then_sees_the_cap(self):
+        user = make_user()
+        WorkoutTemplate.objects.bulk_create(
+            WorkoutTemplate(owner=user, name=f'T{number}') for number in range(MAX_TEMPLATES - 1)
+        )
+        first_holds_lock, first_may_commit = threading.Event(), threading.Event()
+        outcome = []
+
+        def first():
+            try:
+                with transaction.atomic():
+                    services.check_can_create_template(user)
+                    WorkoutTemplate.objects.create(owner=user, name='Last one')
+                    first_holds_lock.set()
+                    first_may_commit.wait(10)
+            finally:
+                connection.close()
+
+        def second():
+            try:
+                first_holds_lock.wait(10)
+                with transaction.atomic():
+                    services.check_can_create_template(user)
+                    outcome.append('allowed')
+            except services.WorkoutError:
+                outcome.append('refused')
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=first), threading.Thread(target=second)]
+        for thread in threads:
+            thread.start()
+        first_holds_lock.wait(10)
+        threads[1].join(1)
+        self.assertTrue(threads[1].is_alive(), 'the second check did not wait for the first to finish')
+        first_may_commit.set()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual(outcome, ['refused'])
+        self.assertEqual(WorkoutTemplate.objects.filter(owner=user).count(), MAX_TEMPLATES)
 
 
 class ProgressTests(TestCase):
@@ -259,6 +332,20 @@ class ProgressTests(TestCase):
         log_workout(self.user, catalog('Barbell Bench Press'), sets, started_at=self.last_week)
         tips = services.plan_progress(self.user, self.plan('Barbell Bench Press', 3, '8-12'), self.week_start)
         self.assertEqual(tips, {'Barbell Bench Press': 'You hit every rep last week at 135 lb. Try 140 lb.'})
+
+    def test_weight_suggestion_uses_only_sets_that_hit_the_target(self):
+        # Regression (PR #72 review): the top weight came from every done set, so one heavy set that missed the
+        # target (or a single heavy set among lighter ones) earned a jump from that heavy weight.
+        bench = catalog('Barbell Bench Press')
+        sets = [(Decimal('50'), 12, None, True)] * 3 + [(Decimal('100'), 3, None, True)]
+        log_workout(self.user, bench, sets, started_at=self.last_week)
+        squat = catalog('Barbell Back Squat')
+        sets = [(Decimal('135'), 12, None, True)] * 2 + [(Decimal('185'), 12, None, True)]
+        log_workout(self.user, squat, sets, started_at=self.last_week)
+        plan = self.plan('Barbell Bench Press', 3, '8-12') + self.plan('Barbell Back Squat', 3, '8-12')
+        tips = services.plan_progress(self.user, plan, self.week_start)
+        self.assertEqual(tips['Barbell Bench Press'], 'You hit every rep last week at 50 lb. Try 55 lb.')
+        self.assertEqual(tips['Barbell Back Squat'], 'You hit every rep last week at 135 lb. Try 140 lb.')
 
     def test_missing_reps_or_sets_earns_no_suggestion(self):
         bench = catalog('Barbell Bench Press')

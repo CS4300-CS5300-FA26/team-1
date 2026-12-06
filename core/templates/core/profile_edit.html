@@ -9,10 +9,7 @@
     <p class="card__subtitle">These are your onboarding answers. Your workout plan and macro targets use changes from next week.</p>
     <form method="post" class="form" novalidate>
       {% csrf_token %}
-      {% if form.errors %}
-        <div class="alert alert--error" role="alert">Some answers need fixing. Each one is marked below.</div>
-      {% endif %}
-      {% if form.non_field_errors %}<div class="alert alert--error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+      {% include "core/_error_summary.html" %}
       <section class="settings-section stack" aria-labelledby="training-heading">
         <h2 class="h3" id="training-heading">Training</h2>
         {% include "core/_form_field.html" with field=form.goal %}

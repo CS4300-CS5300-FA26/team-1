@@ -157,11 +157,17 @@ def first_unanswered_step(draft) -> Step | None:
 
 
 def step_initial(draft, step: Step) -> dict[str, Any]:
-    """What the step's form shows when the user comes back to it."""
+    """What the step's form shows when the user comes back to it.
+
+    Draft values are only ever shown as initial values, which the step's form validates again on submit. The one
+    conversion (total inches to feet and inches) treats a malformed height as unanswered instead of erroring, so a
+    tampered or outdated session just asks the question again (PR #71 review).
+    """
     answers = {name: draft['answers'][name] for name in step.fields if name in draft['answers']}
-    if step.slug == 'body' and answers.get('height_inches'):
-        total = int(answers.pop('height_inches'))
-        answers['height_feet'], answers['height_extra_inches'] = divmod(total, 12)
+    if step.slug == 'body' and 'height_inches' in answers:
+        total = answers.pop('height_inches')
+        if isinstance(total, str) and total.isdigit():
+            answers['height_feet'], answers['height_extra_inches'] = divmod(int(total), 12)
     return answers
 
 
@@ -180,24 +186,25 @@ def step_for_field(name) -> Step:
     return next((step for step in STEPS if name in step.fields), STEPS[0])
 
 
-def review_rows(draft) -> list[dict[str, Any]]:
-    """One row per step for the review screen, with the answers in words."""
+def review_rows(cleaned: dict[str, Any]) -> list[dict[str, Any]]:
+    """One row per step for the review screen, in words.
+
+    Takes `OnboardingForm.cleaned_data`, never the raw session draft, so a malformed answer can't break the page.
+    """
     form = OnboardingForm()
-    answers = draft['answers']
 
     def label(field, key):
         return dict(form.fields[field].choices).get(key, key)  # type: ignore[attr-defined]
 
-    height = int(answers['height_inches'])
-    feet, inches = divmod(height, 12)
+    feet, inches = divmod(cleaned['height_inches'], 12)
     values = {
-        'goal': [label('goal', answers['goal'])],
-        'body': [f'{feet} ft {inches} in', f'{answers["weight"]} lb'],
-        'experience': [label('experience_level', answers['experience_level'])],
-        'equipment': [label('equipment', key) for key in answers['equipment']],
+        'goal': [label('goal', cleaned['goal'])],
+        'body': [f'{feet} ft {inches} in', f'{cleaned["weight"]} lb'],
+        'experience': [label('experience_level', cleaned['experience_level'])],
+        'equipment': [label('equipment', key) for key in cleaned['equipment']],
         'food': [
-            f'${Decimal(answers["weekly_food_budget"]):.2f} a week',
-            ', '.join(str(label('planned_meals', key)) for key in answers['planned_meals']),
+            f'${cleaned["weekly_food_budget"]:.2f} a week',
+            ', '.join(str(label('planned_meals', key)) for key in cleaned['planned_meals']),
         ],
     }
     return [{'step': step, 'values': values[step.slug]} for step in STEPS]

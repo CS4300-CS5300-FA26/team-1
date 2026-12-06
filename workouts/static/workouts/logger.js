@@ -36,13 +36,28 @@
     return box ? box.closest('[data-set-row]') : null;
   }
 
+  // Add or remove one id in a field's aria-describedby, keeping any others it has.
+  function describedBy(field, id, on) {
+    var ids = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (value) {
+      return value && value !== id;
+    });
+    if (on) ids.push(id);
+    if (ids.length) field.setAttribute('aria-describedby', ids.join(' '));
+    else field.removeAttribute('aria-describedby');
+  }
+
+  // The exercise's error line, linked to the invalid field so it's read with that field (PR #72 review).
   function showError(entry, text, field) {
     var error = entry.querySelector('[data-set-error]');
     if (!error) return;
     error.textContent = text || '';
     error.hidden = !text;
+    entry.querySelectorAll('[aria-describedby~="' + error.id + '"]').forEach(function (linked) {
+      describedBy(linked, error.id, false);
+    });
     if (field) {
       field.setAttribute('aria-invalid', 'true');
+      describedBy(field, error.id, true);
       field.focus();
     }
   }
@@ -52,11 +67,45 @@
     if (counter) counter.textContent = String(document.querySelectorAll('[data-set-done]:checked').length);
   }
 
+  // Saves still on their way to the server. Finish (and any other form on the page) waits for them, so a set ticked
+  // just before tapping Finish is saved first instead of being dropped as not done (PR #72 review).
+  var pendingSaves = new Set();
+
+  function track(promise) {
+    pendingSaves.add(promise);
+    promise.then(function () { pendingSaves.delete(promise); });
+    return promise;
+  }
+
+  // Sets whose latest save failed, by form id. Finish asks before leaving those changes behind (PR #72 review).
+  var failedSaves = {};
+
+  function noteSaveResult(form, ok) {
+    if (ok) delete failedSaves[form.id];
+    else failedSaves[form.id] = true;
+    if (!Object.keys(failedSaves).length) {
+      var warning = document.querySelector('[data-save-warning]');
+      if (warning) { warning.textContent = ''; warning.hidden = true; }
+    }
+  }
+
+  // Saves of the same set go one after another. Typing a weight and then ticking the set sends two saves; if they ran
+  // side by side the server could apply the older one (not done) last.
+  var lastSaveFor = {};
+
   function save(form, onDone) {
+    var previous = lastSaveFor[form.id] || Promise.resolve();
+    var next = track(previous.then(function () { return send(form, onDone); }));
+    lastSaveFor[form.id] = next;
+    return next;
+  }
+
+  function send(form, onDone) {
     var entry = form.closest('[data-entry]');
     var row = rowFor(form);
     if (row) row.setAttribute('aria-busy', 'true');
-    fetch(form.action, {
+    // FormData is read when the save is sent, so a queued save carries the set as it is by then.
+    return (fetch(form.action, {
       method: 'POST',
       body: new FormData(form),
       headers: { Accept: 'application/json' },
@@ -76,17 +125,58 @@
           var field = name ? document.querySelector('[form="' + form.id + '"][name$="-' + name + '"]') : null;
           var number = row ? row.querySelector('th').textContent.trim() : '';
           showError(entry, 'Set ' + number + ': ' + (name ? errors[name][0] : 'Could not save.'), field);
+          noteSaveResult(form, false);
           if (onDone) onDone(false, result.data);
           return;
         }
         showError(entry, '');
+        noteSaveResult(form, true);
         if (onDone) onDone(true, result.data);
       })
       .catch(function () {
         if (row) row.removeAttribute('aria-busy');
         showError(entry, 'Could not save. Check your connection and try again.');
+        noteSaveResult(form, false);
         if (onDone) onDone(false, {});
+      }));
+  }
+
+  // Hold Finish, Add set, Add exercise and the other plain forms until every pending set save has settled, then send
+  // them as the user asked. Forms that ask first (data-confirm: cancel, delete, remove) are left to confirm.js.
+  //
+  // Finish also stops once if a set didn't save: finishing drops sets that aren't done, so the change would be lost.
+  // The warning says which; tapping Finish again (with the same sets still failing) is the user saying "finish anyway".
+  function holdSubmitsWhileSaving() {
+    document.querySelectorAll('[data-logger] form:not([data-set-form]):not([data-rest-form]):not([data-confirm])')
+      .forEach(function (form) {
+        form.addEventListener('submit', function (event) {
+          if (!pendingSaves.size) {
+            if (form.hasAttribute('data-finish')) warnAboutFailedSaves(form, event);
+            return;
+          }
+          event.preventDefault();
+          var submitter = event.submitter;
+          if (submitter) submitter.setAttribute('aria-disabled', 'true');
+          Promise.all(Array.from(pendingSaves)).then(function () {
+            if (submitter) submitter.removeAttribute('aria-disabled');
+            // requestSubmit runs this handler again; with nothing pending it lets the submission through.
+            if (form.requestSubmit) form.requestSubmit(submitter || undefined);
+            else form.submit();
+          });
+        });
       });
+  }
+
+  function warnAboutFailedSaves(form, event) {
+    var failed = Object.keys(failedSaves).sort();
+    var warning = document.querySelector('[data-save-warning]');
+    if (!failed.length || !warning || form.getAttribute('data-acknowledged') === failed.join()) return;
+    event.preventDefault();
+    form.setAttribute('data-acknowledged', failed.join());
+    var count = failed.length === 1 ? '1 set' : failed.length + ' sets';
+    warning.textContent = count + ' didn’t save (see the messages above). Fix and try again, or tap Finish workout ' +
+      'again to finish without ' + (failed.length === 1 ? 'that change.' : 'those changes.');
+    warning.hidden = false;
   }
 
   function setUpSets() {
@@ -97,9 +187,11 @@
           input.addEventListener('change', function () {
             Sound.unlock(); // a tap is the moment browsers allow sound to be set up
             var row = rowFor(form);
+            var before = !input.checked;
             save(form, function (ok, data) {
               if (!ok) {
-                input.checked = false;
+                // Show what the server still has: a failed untick leaves the set done (PR #72 review).
+                input.checked = before;
               } else if (row) {
                 row.classList.toggle('set-row--done', !!data.completed);
               }
@@ -140,6 +232,20 @@
       if (!Context) return;
       if (!this.context) this.context = new Context();
       if (this.context.state === 'suspended') this.context.resume();
+      var hint = document.querySelector('[data-rest-sound-hint]');
+      if (hint) hint.hidden = true;
+    },
+
+    // A reload (adding a set or an exercise) starts a new page with no sound allowed yet, while a rest timer carries
+    // on. Browsers allow it again after the user's next tap or key press, so take the first one (PR #72 review).
+    unlockOnNextGesture: function () {
+      var self = this;
+      var events = ['click', 'keydown', 'touchend'];
+      function unlock() {
+        events.forEach(function (name) { document.removeEventListener(name, unlock, true); });
+        self.unlock();
+      }
+      events.forEach(function (name) { document.addEventListener(name, unlock, true); });
     },
     beep: function () {
       if (!this.context) return;
@@ -204,6 +310,8 @@
       var saved = JSON.parse(storageGet(sessionStorage, TIMER_KEY) || 'null');
       if (saved && saved.path === location.pathname && saved.endAt > Date.now()) {
         this.run(saved.endAt, saved.total, saved.name, false);
+        var hint = this.panel.querySelector('[data-rest-sound-hint]');
+        if (hint && setting('rest-sound') && !Sound.context) hint.hidden = false;
       } else {
         storageSet(sessionStorage, TIMER_KEY, null);
       }
@@ -306,7 +414,9 @@
   document.addEventListener('DOMContentLoaded', function () {
     if (!document.querySelector('[data-logger]')) return;
     setUpSets();
+    holdSubmitsWhileSaving();
     setUpSettings();
+    Sound.unlockOnNextGesture();
     if (document.querySelector('[data-logger][data-live]')) Timer.init();
   });
 })();

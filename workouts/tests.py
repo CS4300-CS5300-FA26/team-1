@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from core.models import UserProfile
 from plans.models import WeeklyPlan
+from plans.starter import starter_plan
 
 from .models import Exercise, ExerciseSet, SessionExercise, TemplateExercise, WorkoutSession, WorkoutTemplate
 from .test_services import PASSWORD, catalog, log_workout
@@ -100,7 +101,7 @@ class AccessTests(WorkoutTestBase):
             ('post', reverse('workout_update_set', args=[their_set.pk]), {f'set-{their_set.pk}-reps': '99'}),
             ('post', reverse('workout_delete_set', args=[their_set.pk]), {}),
             ('post', reverse('workout_add_set', args=[their_entry.pk]), {}),
-            ('post', reverse('workout_remove_entry', args=[their_entry.pk]), {}),
+            ('post', reverse('workout_remove_entry', args=[their_entry.pk]), {'confirmed': 'yes'}),
             (
                 'post',
                 reverse('workout_update_rest', args=[their_entry.pk]),
@@ -168,6 +169,12 @@ class StartTests(WorkoutTestBase):
         self.assertContains(response, 'started a lot of workouts in the last hour')
         self.assertFalse(WorkoutSession.objects.exists())
 
+    def save_plan(self, days):
+        today = timezone.localdate()
+        WeeklyPlan.objects.create(
+            user=self.user, week_start=today - timedelta(days=today.weekday()), data={'days': days}
+        )
+
     def plan_day(self, exercises):
         return {'day': 'Monday', 'name': 'Upper Body A', 'exercises': exercises}
 
@@ -179,9 +186,8 @@ class StartTests(WorkoutTestBase):
                 {'name': 'Not In The Catalog', 'sets': 3, 'reps': '10'},
             ]
         )
-        plan = {'days': [day] * 7, 'macros': {}}
-        with mock.patch('plans.services.get_weekly_plan', return_value=(plan, False)):
-            response = self.client.post(reverse('workout_start_today'))
+        self.save_plan([day] * 7)
+        response = self.client.post(reverse('workout_start_today'))
         session = WorkoutSession.objects.get()
         self.assertRedirects(response, reverse('workout_session', args=[session.pk]))
         self.assertEqual(session.name, 'Upper Body A')
@@ -191,11 +197,32 @@ class StartTests(WorkoutTestBase):
         self.assertEqual([s.seconds for s in entries[1].sets.all()], [30, 30])
 
     def test_today_is_a_rest_day(self):
-        plan = {'days': [self.plan_day([])] * 7, 'macros': {}}
-        with mock.patch('plans.services.get_weekly_plan', return_value=(plan, False)):
-            response = self.client.post(reverse('workout_start_today'), follow=True)
+        self.save_plan([self.plan_day([])] * 7)
+        response = self.client.post(reverse('workout_start_today'), follow=True)
         self.assertContains(response, 'rest day')
         self.assertFalse(WorkoutSession.objects.exists())
+
+    def test_today_never_generates_a_plan(self):
+        # Regression (PR #72 review): with no saved plan, starting today's workout generated one, which can call the
+        # AI trainer, before the start throttle was checked. It now uses the starter plan, as Today's Workout does
+        # when generation fails.
+        today = timezone.localdate()
+        with (
+            mock.patch('plans.services.get_weekly_plan') as generate,
+            mock.patch('plans.ai_trainer.improve_plan') as ai,
+        ):
+            response = self.client.post(reverse('workout_start_today'), follow=True)
+        generate.assert_not_called()
+        ai.assert_not_called()
+        self.assertFalse(WeeklyPlan.objects.exists())
+        day = starter_plan()['days'][today.weekday()]
+        if day['exercises']:
+            session = WorkoutSession.objects.get()
+            self.assertEqual(session.name, day['name'])
+            self.assertEqual(session.entries.count(), len(day['exercises']))
+        else:
+            self.assertContains(response, 'rest day')
+            self.assertFalse(WorkoutSession.objects.exists())
 
     def test_today_needs_onboarding(self):
         self.client.force_login(self.make_user('newbie', onboarded=False))
@@ -291,7 +318,13 @@ class LoggingTests(WorkoutTestBase):
         self.assertEqual(self.entry.sets.count(), 5)
         self.client.post(reverse('workout_delete_set', args=[self.first.pk]))
         self.assertEqual(self.entry.sets.count(), 4)
-        self.client.post(reverse('workout_remove_entry', args=[self.entry.pk]))
+        url = reverse('workout_remove_entry', args=[self.entry.pk])
+        # Regression (PR #72 review): without JavaScript's dialog the first POST removed it without asking.
+        response = self.client.post(url)
+        self.assertContains(response, 'Remove Barbell Bench Press?')
+        self.assertContains(response, 'name="confirmed" value="yes"')
+        self.assertTrue(SessionExercise.objects.filter(pk=self.entry.pk).exists())
+        self.client.post(url, {'confirmed': 'yes'})
         self.assertFalse(SessionExercise.objects.filter(pk=self.entry.pk).exists())
 
     def test_picker_lists_built_in_and_own_exercises_with_filters(self):
@@ -630,3 +663,115 @@ class PlanProgressPageTests(WorkoutTestBase):
         page = self.client.get(reverse('this_week'))
         self.assertContains(page, 'Level up')
         self.assertContains(page, 'last week')
+
+
+class NameRaceTests(WorkoutTestBase):
+    """Regression (PR #72 review): two requests can both pass the name check before either writes. The unique index
+    refuses the second, which must come back as the usual form error (or the next free name), never a 500.
+
+    The race is simulated by letting the check pass while a row with the name already exists."""
+
+    def lose_the_race(self):
+        return mock.patch('workouts.services.name_taken', return_value=False)
+
+    def test_creating_an_exercise(self):
+        Exercise.objects.create(owner=self.user, name='Sled Push', category='legs')
+        with self.lose_the_race():
+            response = self.client.post(
+                reverse('exercise_create'),
+                {'name': 'sled push', 'category': 'legs', 'equipment': 'none', 'tracking': 'reps'},
+            )
+        self.assertContains(response, 'You already have an exercise with this name.')
+        self.assertEqual(Exercise.objects.filter(owner=self.user).count(), 1)
+
+    def test_renaming_an_exercise(self):
+        Exercise.objects.create(owner=self.user, name='Sled Push', category='legs')
+        other = Exercise.objects.create(owner=self.user, name='Sled Drag', category='legs')
+        with self.lose_the_race():
+            response = self.client.post(
+                reverse('exercise_edit', args=[other.pk]),
+                {'name': 'Sled Push', 'category': 'legs', 'equipment': 'none', 'tracking': 'reps'},
+            )
+        self.assertContains(response, 'You already have an exercise with this name.')
+        other.refresh_from_db()
+        self.assertEqual(other.name, 'Sled Drag')
+
+    def test_creating_and_renaming_a_template(self):
+        WorkoutTemplate.objects.create(owner=self.user, name='Upper')
+        lower = WorkoutTemplate.objects.create(owner=self.user, name='Lower')
+        with self.lose_the_race():
+            created = self.client.post(reverse('workout_template_create'), {'name': 'upper'})
+            renamed = self.client.post(
+                reverse('workout_template', args=[lower.pk]), {'name': 'Upper', 'description': ''}
+            )
+        self.assertContains(created, 'You already have a template with this name.')
+        self.assertContains(renamed, 'You already have a template with this name.')
+        lower.refresh_from_db()
+        self.assertEqual(lower.name, 'Lower')
+        self.assertEqual(WorkoutTemplate.objects.filter(owner=self.user).count(), 2)
+
+    def test_copies_and_saved_workouts_take_the_next_free_name(self):
+        push = WorkoutTemplate.objects.get(owner__isnull=True, name='Push Day')
+        WorkoutTemplate.objects.create(owner=self.user, name='Push Day')
+        # The first pick collides (as if another request just took it); the retry finds a free name.
+        with mock.patch('workouts.services.unique_template_name', side_effect=['Push Day', 'Push Day (2)']):
+            response = self.client.post(reverse('workout_template_copy', args=[push.pk]))
+        copy = WorkoutTemplate.objects.get(owner=self.user, name='Push Day (2)')
+        self.assertRedirects(response, reverse('workout_template', args=[copy.pk]))
+        self.assertEqual(copy.items.count(), push.items.count())
+
+        session = log_workout(self.user, catalog('Push-Up'), [(None, 10, None, True)])
+        with mock.patch('workouts.services.unique_template_name', return_value='Push Day'):
+            response = self.client.post(
+                reverse('workout_save_template', args=[session.pk]), {'name': 'Push Day'}, follow=True
+            )
+        self.assertContains(response, 'That name was just taken. Please try again.')
+        self.assertEqual(WorkoutTemplate.objects.filter(owner=self.user).count(), 2)
+
+
+class TrackingAndTargetLimitTests(WorkoutTestBase):
+    """Regressions (PR #72 review)."""
+
+    def test_tracking_is_locked_once_an_exercise_is_in_your_history(self):
+        mine = Exercise.objects.create(owner=self.user, name='Wall Sit', category='legs', tracking='reps')
+        data = {'name': 'Wall Squat Hold', 'category': 'legs', 'equipment': 'none', 'tracking': 'time'}
+        log_workout(self.user, mine, [(None, 20, None, True)])
+
+        page = self.client.get(reverse('exercise_edit', args=[mine.pk]))
+        self.assertContains(page, 'is in your workout history')
+        self.assertRegex(page.content.decode(), r'<select name="tracking"[^>]*disabled')
+        self.client.post(reverse('exercise_edit', args=[mine.pk]), data)
+
+        mine.refresh_from_db()
+        self.assertEqual((mine.name, mine.tracking), ('Wall Squat Hold', 'reps'))  # renamed, mode kept
+
+    def test_tracking_can_change_before_it_is_logged(self):
+        mine = Exercise.objects.create(owner=self.user, name='Wall Sit', category='legs', tracking='reps')
+        self.client.post(
+            reverse('exercise_edit', args=[mine.pk]),
+            {'name': 'Wall Sit', 'category': 'legs', 'equipment': 'none', 'tracking': 'time'},
+        )
+        mine.refresh_from_db()
+        self.assertEqual(mine.tracking, 'time')
+
+    def test_template_targets_follow_the_exercise(self):
+        template = WorkoutTemplate.objects.create(owner=self.user, name='Limits')
+        push_up = TemplateExercise.objects.create(template=template, exercise=catalog('Push-Up'), position=0)
+        plank = TemplateExercise.objects.create(
+            template=template, exercise=catalog('Plank'), position=1, target_reps=30
+        )
+
+        def post(item, reps):
+            data = {f'item-{item.pk}-target_sets': '3', f'item-{item.pk}-target_reps': str(reps)}
+            return self.client.post(reverse('workout_template_item', args=[item.pk]), data, follow=True)
+
+        self.assertContains(post(push_up, 501), 'reps 1 to 500')
+        post(push_up, 500)
+        self.assertContains(post(plank, 14401), 'seconds 1 to 14,400')
+        post(plank, 600)
+        push_up.refresh_from_db()
+        plank.refresh_from_db()
+        self.assertEqual((push_up.target_reps, plank.target_reps), (500, 600))
+        page = self.client.get(reverse('workout_template', args=[template.pk])).content.decode()
+        self.assertRegex(page, rf'name="item-{push_up.pk}-target_reps"[^>]*max="500"')
+        self.assertRegex(page, rf'name="item-{plank.pk}-target_reps"[^>]*max="14400"')

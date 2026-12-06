@@ -105,17 +105,19 @@ def onboarding_review(request):
     if open_step:
         return redirect('onboarding_step', open_step.slug)
 
+    # Check every answer before showing or saving anything. Each step was checked when it was answered, so only a
+    # tampered or outdated session fails here; its broken answer is cleared and asked again instead of erroring.
+    form = wizard.full_form(draft, profile)
+    if not form.is_valid():
+        bad_step = wizard.step_for_field(next(iter(form.errors)))
+        for name in bad_step.fields:
+            draft['answers'].pop(name, None)
+        request.session[wizard.SESSION_KEY] = draft
+        messages.error(request, 'Please answer this question again.')
+        return redirect('onboarding_step', bad_step.slug)
+
     redo = bool(draft.get('redo'))
     if request.method == 'POST':
-        form = wizard.full_form(draft, profile)
-        if not form.is_valid():
-            # Only a tampered or outdated session gets here: every step was checked when it was answered.
-            bad_step = wizard.step_for_field(next(iter(form.errors)))
-            for name in bad_step.fields:
-                draft['answers'].pop(name, None)
-            request.session[wizard.SESSION_KEY] = draft
-            messages.error(request, 'Please answer this question again.')
-            return redirect('onboarding_step', bad_step.slug)
         profile = form.save(commit=False)
         profile.onboarding_completed = True
         profile.save()
@@ -132,7 +134,7 @@ def onboarding_review(request):
         request,
         'core/onboarding/review.html',
         {
-            'rows': wizard.review_rows(draft),
+            'rows': wizard.review_rows(form.cleaned_data),
             'last_step': wizard.STEPS[-1],
             'total': len(wizard.STEPS),
             'number': None,

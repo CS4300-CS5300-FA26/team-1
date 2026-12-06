@@ -40,6 +40,7 @@ MAX_TEMPLATES = 50
 MAX_TEMPLATE_ITEMS = 30
 MAX_ENTRIES_PER_SESSION = 30
 MAX_SETS_PER_ENTRY = 20
+MAX_TEMPLATE_SETS = 10  # a template's target sets (the editor's limit too)
 
 
 class VisibleToQuerySet(models.QuerySet):

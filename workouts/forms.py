@@ -1,6 +1,17 @@
-from django import forms
+from typing import cast
 
-from .models import REST_CHOICES, Exercise, ExerciseSet, TemplateExercise, WorkoutSession, WorkoutTemplate
+from django import forms
+from django.core.validators import MaxValueValidator
+
+from .models import (
+    MAX_TEMPLATE_SETS,
+    REST_CHOICES,
+    Exercise,
+    ExerciseSet,
+    TemplateExercise,
+    WorkoutSession,
+    WorkoutTemplate,
+)
 
 MAX_WEIGHT_LB = 1500
 MAX_REPS = 500
@@ -109,6 +120,18 @@ class ExerciseForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.user = user
         self.fields['equipment'].label = 'Equipment'
+        # Logged sets are shown (and edited) by the exercise's tracking mode, so changing it once the exercise is in a
+        # workout would hide the values already recorded (PR #72 review). A disabled field ignores what is posted.
+        if self.instance.pk:
+            from .services import exercise_in_history
+
+            if exercise_in_history(self.instance):
+                tracking = self.fields['tracking']
+                tracking.disabled = True
+                tracking.help_text = (
+                    'This exercise is in your workout history, so what you record for each set can’t change. '
+                    'Create a new exercise to track it a different way.'
+                )
 
     def clean_name(self):
         from .services import name_taken
@@ -143,12 +166,25 @@ class TemplateForm(forms.ModelForm):
 
 
 class TemplateItemForm(forms.ModelForm):
-    target_sets = forms.IntegerField(label='Sets', min_value=1, max_value=10)
+    target_sets = forms.IntegerField(label='Sets', min_value=1, max_value=MAX_TEMPLATE_SETS)
     target_reps = forms.IntegerField(label='Reps', min_value=1, max_value=MAX_SECONDS)
 
     class Meta:
         model = TemplateExercise
         fields = ['target_sets', 'target_reps']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The target fills new sets, so it gets the same limit the logger puts on a set: reps for most exercises,
+        # seconds for timed ones (PR #72 review).
+        timed = self.instance.exercise_id and self.instance.exercise.tracking == 'time'
+        limit = MAX_SECONDS if timed else MAX_REPS
+        target = cast(forms.IntegerField, self.fields['target_reps'])
+        target.label = 'Seconds' if timed else 'Reps'
+        target.max_value = limit
+        target.validators = [v for v in target.validators if not isinstance(v, MaxValueValidator)]
+        target.validators.append(MaxValueValidator(limit))
+        target.widget.attrs['max'] = limit
 
 
 class SaveAsTemplateForm(forms.Form):

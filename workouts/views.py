@@ -11,6 +11,7 @@ from datetime import timedelta
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Prefetch, ProtectedError
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -21,6 +22,8 @@ from django.views.decorators.http import require_POST
 from accounts import throttle
 from core.models import UserProfile
 from plans.models import WeeklyPlan
+from plans.services import week_start_for
+from plans.starter import starter_plan
 
 from . import services
 from .forms import (
@@ -90,6 +93,25 @@ def _wants_json(request):
 
 def _error_text(form):
     return ' '.join(str(error) for errors in form.errors.values() for error in errors)
+
+
+def _save_named(form, instance, message):
+    """Save a row whose name must be unique for its owner, turning a lost race into a form error.
+
+    The form's name check runs before the write, so a concurrent request can take the name in between; the database's
+    unique index then refuses this save. The user sees the same message the check gives, not a 500 (PR #72 review).
+    """
+    try:
+        with transaction.atomic():
+            instance.save()
+    except IntegrityError:
+        form.add_error('name', message)
+        return False
+    return True
+
+
+EXERCISE_NAME_TAKEN = 'You already have an exercise with this name.'
+TEMPLATE_NAME_TAKEN = 'You already have a template with this name.'
 
 
 def _confirmed(request):
@@ -200,15 +222,21 @@ def start(request):
 @login_required
 @require_POST
 def start_today(request):
-    """Start today's workout from the weekly plan (the "Log this workout" button on Today's Workout)."""
-    from plans.services import get_weekly_plan
+    """Start today's workout from the weekly plan (the "Log this workout" button on Today's Workout).
 
+    Reads the saved plan only: generating one can call the AI trainer, which this POST must never do before the
+    start throttle is checked (PR #72 review). With no saved plan, it uses the starter plan, as Today's Workout does
+    when generation fails.
+    """
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
     if not profile.onboarding_completed:
         return redirect('onboarding')
-    plan, _starter = get_weekly_plan(profile, timezone.localdate())
-    day = plan['days'][timezone.localdate().weekday()]
-    if not day['exercises']:
+    today = timezone.localdate()
+    saved = WeeklyPlan.objects.filter(user=request.user, week_start=week_start_for(today)).first()
+    plan = saved.data if saved else starter_plan()
+    days = plan.get('days') or []
+    day = days[today.weekday()] if len(days) > today.weekday() else {'name': 'Rest', 'exercises': []}
+    if not day.get('exercises'):
         messages.info(request, 'Today is a rest day in your plan. You can still start an empty workout.')
         return redirect('workouts')
     return _start(request, day['name'], plan_day=day)
@@ -406,8 +434,18 @@ def _catalog_context(request):
 @login_required
 @require_POST
 def remove_entry(request, pk):
+    """Take an exercise and its sets out of a workout, after confirmation."""
     entry = _owned_entry(request, pk)
     session = entry.session
+    if not _confirmed(request):
+        return _confirm_page(
+            request,
+            title=f'Remove {entry.exercise.name}?',
+            message='It and its sets will be removed from this workout.',
+            action=reverse('workout_remove_entry', args=[entry.pk]),
+            confirm_label='Remove exercise',
+            cancel_url=_session_url(session, entry, edit=not session.is_active),
+        )
     entry.delete()
     messages.info(request, f'{entry.exercise.name} removed from this workout.')
     return _back_to_session(session)
@@ -515,14 +553,17 @@ def exercise_create(request):
     session = _session_from_query(request)
     form = ExerciseForm(request.POST if request.method == 'POST' else None, user=request.user)
     if request.method == 'POST' and form.is_valid():
+        exercise = form.save(commit=False)
+        exercise.owner = request.user
         try:
-            services.check_can_create_exercise(request.user)
+            with transaction.atomic():  # the cap check locks the user until the exercise is saved
+                services.check_can_create_exercise(request.user)
+                saved = _save_named(form, exercise, EXERCISE_NAME_TAKEN)
         except services.WorkoutError as error:
             messages.error(request, str(error))
             return redirect('exercise_list')
-        exercise = form.save(commit=False)
-        exercise.owner = request.user
-        exercise.save()
+        if not saved:
+            return render(request, 'workouts/exercise_form.html', {'form': form, 'session': session, 'exercise': None})
         if session is not None:
             try:
                 entry = services.add_exercise(session, exercise)
@@ -540,8 +581,7 @@ def exercise_create(request):
 def exercise_edit(request, pk):
     exercise = _own_exercise(request, pk)
     form = ExerciseForm(request.POST if request.method == 'POST' else None, instance=exercise, user=request.user)
-    if request.method == 'POST' and form.is_valid():
-        form.save()
+    if request.method == 'POST' and form.is_valid() and _save_named(form, form.instance, EXERCISE_NAME_TAKEN):
         messages.success(request, f'{exercise.name} saved.')
         return redirect('exercise_list')
     return render(request, 'workouts/exercise_form.html', {'form': form, 'exercise': exercise, 'session': None})
@@ -592,16 +632,18 @@ def template_list(request):
 def template_create(request):
     form = TemplateForm(request.POST if request.method == 'POST' else None, user=request.user)
     if request.method == 'POST' and form.is_valid():
+        template = form.save(commit=False)
+        template.owner = request.user
         try:
-            services.check_can_create_template(request.user)
+            with transaction.atomic():  # the cap check locks the user until the template is saved
+                services.check_can_create_template(request.user)
+                saved = _save_named(form, template, TEMPLATE_NAME_TAKEN)
         except services.WorkoutError as error:
             messages.error(request, str(error))
             return redirect('workout_templates')
-        template = form.save(commit=False)
-        template.owner = request.user
-        template.save()
-        messages.success(request, 'Template created. Now add its exercises.')
-        return redirect('workout_template', template.pk)
+        if saved:
+            messages.success(request, 'Template created. Now add its exercises.')
+            return redirect('workout_template', template.pk)
     return render(request, 'workouts/template_form.html', {'form': form})
 
 
@@ -616,10 +658,10 @@ def template_detail(request, pk):
     if request.method == 'POST':
         if not editable:
             return redirect('workout_template', template.pk)
-        if form.is_valid():
-            form.save()
+        if form.is_valid() and _save_named(form, form.instance, TEMPLATE_NAME_TAKEN):
             messages.success(request, 'Template saved.')
             return redirect('workout_template', template.pk)
+        template.refresh_from_db()  # the page heading keeps the saved name while the form shows the error
     items = list(template.items.select_related('exercise'))
     return render(
         request,
@@ -668,7 +710,7 @@ def template_update_item(request, pk):
         form.save()
         messages.success(request, f'{item.exercise.name} updated.')
     else:
-        messages.error(request, 'Sets must be 1 to 10, and reps (or seconds) at least 1.')
+        messages.error(request, 'Sets must be 1 to 10, reps 1 to 500, and seconds 1 to 14,400 (4 hours).')
     return redirect(f'{reverse("workout_template", args=[item.template_id])}#item-{item.pk}')
 
 

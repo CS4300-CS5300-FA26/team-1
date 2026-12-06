@@ -1776,6 +1776,10 @@ input[type="radio"] {
 /* A stat aligned with the start of its column instead of the end. */
 .stat--start { text-align: left; }
 
+/* Links inside an alert (an error summary's links to its fields) take the alert's own text colour, which passes on
+   its tint, and stay underlined. */
+.alert a { color: inherit; font-weight: 700; }
+
 /* A short bullet list inside an alert. */
 .alert .alert__list {
   display: grid;
@@ -2367,6 +2371,7 @@ input[type="radio"] {
   bottom: 0;
   z-index: 20;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3);
@@ -2378,6 +2383,8 @@ input[type="radio"] {
 
 .logger__bar form { margin: 0; }
 .logger__finish { flex: 1; }
+/* "A set didn't save" sits across the top of the bar, where it stays on screen next to Finish. */
+.logger__warning { flex-basis: 100%; margin: 0; }
 
 /* Rest timer: a bar fixed to the bottom of the screen, above the Finish bar, with a countdown ring. */
 .rest-timer {
@@ -2416,6 +2423,7 @@ input[type="radio"] {
 
 .rest-timer__text p { margin: 0; }
 .rest-timer__label { color: var(--color-text-muted); font-size: var(--text-sm); font-weight: 650; }
+.rest-timer__hint { color: var(--color-text-muted); font-size: var(--text-sm); }
 .rest-timer__time { font-size: var(--text-2xl); font-weight: 850; font-variant-numeric: tabular-nums; line-height: 1.1; }
 
 .rest-timer__actions {
