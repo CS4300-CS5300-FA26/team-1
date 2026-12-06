@@ -18,6 +18,7 @@ from .models import (
     MAX_ENTRIES_PER_SESSION,
     MAX_SETS_PER_ENTRY,
     MAX_TEMPLATE_ITEMS,
+    MAX_TEMPLATE_SETS,
     MAX_TEMPLATES,
     Exercise,
     ExerciseSet,
@@ -284,7 +285,8 @@ def template_from_session(user, session, name):
                 template=template,
                 exercise=entry.exercise,
                 position=position,
-                target_sets=max(1, len(sets)),
+                # A workout can hold more sets than a template's target allows (PR #72 review).
+                target_sets=min(max(1, len(sets)), MAX_TEMPLATE_SETS),
                 target_reps=target or DEFAULT_TARGET_REPS,
             )
     return template

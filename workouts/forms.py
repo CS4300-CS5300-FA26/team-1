@@ -3,7 +3,15 @@ from typing import cast
 from django import forms
 from django.core.validators import MaxValueValidator
 
-from .models import REST_CHOICES, Exercise, ExerciseSet, TemplateExercise, WorkoutSession, WorkoutTemplate
+from .models import (
+    MAX_TEMPLATE_SETS,
+    REST_CHOICES,
+    Exercise,
+    ExerciseSet,
+    TemplateExercise,
+    WorkoutSession,
+    WorkoutTemplate,
+)
 
 MAX_WEIGHT_LB = 1500
 MAX_REPS = 500
@@ -158,7 +166,7 @@ class TemplateForm(forms.ModelForm):
 
 
 class TemplateItemForm(forms.ModelForm):
-    target_sets = forms.IntegerField(label='Sets', min_value=1, max_value=10)
+    target_sets = forms.IntegerField(label='Sets', min_value=1, max_value=MAX_TEMPLATE_SETS)
     target_reps = forms.IntegerField(label='Reps', min_value=1, max_value=MAX_SECONDS)
 
     class Meta:

@@ -15,6 +15,7 @@ from .catalog import EXERCISES, TEMPLATES, sync_catalog
 from .models import (
     MAX_ENTRIES_PER_SESSION,
     MAX_SETS_PER_ENTRY,
+    MAX_TEMPLATE_SETS,
     Exercise,
     ExerciseSet,
     SessionExercise,
@@ -224,6 +225,12 @@ class TemplateRuleTests(TestCase):
         template = services.template_from_session(self.user, session, 'Home day')
         item = template.items.get()
         self.assertEqual((item.exercise.name, item.target_sets, item.target_reps), ('Push-Up', 2, 15))
+
+    def test_template_from_a_long_session_caps_the_set_count(self):
+        # Regression (PR #72 review): a workout can log up to 20 sets, but a template's target is at most 10.
+        session = log_workout(self.user, catalog('Push-Up'), [(None, 12, None, True)] * MAX_SETS_PER_ENTRY)
+        item = services.template_from_session(self.user, session, 'Long day').items.get()
+        self.assertEqual(item.target_sets, MAX_TEMPLATE_SETS)
 
     def test_template_cap(self):
         for number in range(services.MAX_TEMPLATES):
