@@ -630,3 +630,67 @@ class PlanProgressPageTests(WorkoutTestBase):
         page = self.client.get(reverse('this_week'))
         self.assertContains(page, 'Level up')
         self.assertContains(page, 'last week')
+
+
+class NameRaceTests(WorkoutTestBase):
+    """Regression (PR #72 review): two requests can both pass the name check before either writes. The unique index
+    refuses the second, which must come back as the usual form error (or the next free name), never a 500.
+
+    The race is simulated by letting the check pass while a row with the name already exists."""
+
+    def lose_the_race(self):
+        return mock.patch('workouts.services.name_taken', return_value=False)
+
+    def test_creating_an_exercise(self):
+        Exercise.objects.create(owner=self.user, name='Sled Push', category='legs')
+        with self.lose_the_race():
+            response = self.client.post(
+                reverse('exercise_create'),
+                {'name': 'sled push', 'category': 'legs', 'equipment': 'none', 'tracking': 'reps'},
+            )
+        self.assertContains(response, 'You already have an exercise with this name.')
+        self.assertEqual(Exercise.objects.filter(owner=self.user).count(), 1)
+
+    def test_renaming_an_exercise(self):
+        Exercise.objects.create(owner=self.user, name='Sled Push', category='legs')
+        other = Exercise.objects.create(owner=self.user, name='Sled Drag', category='legs')
+        with self.lose_the_race():
+            response = self.client.post(
+                reverse('exercise_edit', args=[other.pk]),
+                {'name': 'Sled Push', 'category': 'legs', 'equipment': 'none', 'tracking': 'reps'},
+            )
+        self.assertContains(response, 'You already have an exercise with this name.')
+        other.refresh_from_db()
+        self.assertEqual(other.name, 'Sled Drag')
+
+    def test_creating_and_renaming_a_template(self):
+        WorkoutTemplate.objects.create(owner=self.user, name='Upper')
+        lower = WorkoutTemplate.objects.create(owner=self.user, name='Lower')
+        with self.lose_the_race():
+            created = self.client.post(reverse('workout_template_create'), {'name': 'upper'})
+            renamed = self.client.post(
+                reverse('workout_template', args=[lower.pk]), {'name': 'Upper', 'description': ''}
+            )
+        self.assertContains(created, 'You already have a template with this name.')
+        self.assertContains(renamed, 'You already have a template with this name.')
+        lower.refresh_from_db()
+        self.assertEqual(lower.name, 'Lower')
+        self.assertEqual(WorkoutTemplate.objects.filter(owner=self.user).count(), 2)
+
+    def test_copies_and_saved_workouts_take_the_next_free_name(self):
+        push = WorkoutTemplate.objects.get(owner__isnull=True, name='Push Day')
+        WorkoutTemplate.objects.create(owner=self.user, name='Push Day')
+        # The first pick collides (as if another request just took it); the retry finds a free name.
+        with mock.patch('workouts.services.unique_template_name', side_effect=['Push Day', 'Push Day (2)']):
+            response = self.client.post(reverse('workout_template_copy', args=[push.pk]))
+        copy = WorkoutTemplate.objects.get(owner=self.user, name='Push Day (2)')
+        self.assertRedirects(response, reverse('workout_template', args=[copy.pk]))
+        self.assertEqual(copy.items.count(), push.items.count())
+
+        session = log_workout(self.user, catalog('Push-Up'), [(None, 10, None, True)])
+        with mock.patch('workouts.services.unique_template_name', return_value='Push Day'):
+            response = self.client.post(
+                reverse('workout_save_template', args=[session.pk]), {'name': 'Push Day'}, follow=True
+            )
+        self.assertContains(response, 'That name was just taken. Please try again.')
+        self.assertEqual(WorkoutTemplate.objects.filter(owner=self.user).count(), 2)

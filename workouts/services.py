@@ -236,13 +236,29 @@ def unique_template_name(user, name):
     return candidate
 
 
+NAME_ATTEMPTS = 5
+
+
+def _create_template_with_free_name(user, name, **fields):
+    """Create a template under the first free "name (n)", retrying if a concurrent request takes it first.
+
+    `unique_template_name()` checks before writing, so two requests can pick the same name; the unique index on
+    LOWER(name) per owner refuses the second, and it tries the next free name instead of failing (PR #72 review).
+    """
+    for _ in range(NAME_ATTEMPTS):
+        try:
+            with transaction.atomic():
+                return WorkoutTemplate.objects.create(owner=user, name=unique_template_name(user, name), **fields)
+        except IntegrityError:
+            continue
+    raise WorkoutError('That name was just taken. Please try again.')
+
+
 def copy_template(user, source, name=None):
     """A user's own copy of a template (theirs or an example), to edit."""
     check_can_create_template(user)
     with transaction.atomic():
-        template = WorkoutTemplate.objects.create(
-            owner=user, name=unique_template_name(user, name or source.name), description=source.description
-        )
+        template = _create_template_with_free_name(user, name or source.name, description=source.description)
         TemplateExercise.objects.bulk_create(
             TemplateExercise(
                 template=template,
@@ -260,7 +276,7 @@ def template_from_session(user, session, name):
     """Save a logged workout's exercises (with how many sets were done) as a new template."""
     check_can_create_template(user)
     with transaction.atomic():
-        template = WorkoutTemplate.objects.create(owner=user, name=unique_template_name(user, name))
+        template = _create_template_with_free_name(user, name)
         for position, entry in enumerate(session.entries.select_related('exercise').prefetch_related('sets')):
             sets = [s for s in entry.sets.all() if s.completed] or list(entry.sets.all())
             target = max((s.seconds if entry.exercise.tracking == 'time' else s.reps) or 0 for s in sets) if sets else 0

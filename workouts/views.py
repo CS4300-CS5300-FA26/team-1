@@ -11,6 +11,7 @@ from datetime import timedelta
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Prefetch, ProtectedError
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -90,6 +91,25 @@ def _wants_json(request):
 
 def _error_text(form):
     return ' '.join(str(error) for errors in form.errors.values() for error in errors)
+
+
+def _save_named(form, instance, message):
+    """Save a row whose name must be unique for its owner, turning a lost race into a form error.
+
+    The form's name check runs before the write, so a concurrent request can take the name in between; the database's
+    unique index then refuses this save. The user sees the same message the check gives, not a 500 (PR #72 review).
+    """
+    try:
+        with transaction.atomic():
+            instance.save()
+    except IntegrityError:
+        form.add_error('name', message)
+        return False
+    return True
+
+
+EXERCISE_NAME_TAKEN = 'You already have an exercise with this name.'
+TEMPLATE_NAME_TAKEN = 'You already have a template with this name.'
 
 
 def _confirmed(request):
@@ -522,7 +542,8 @@ def exercise_create(request):
             return redirect('exercise_list')
         exercise = form.save(commit=False)
         exercise.owner = request.user
-        exercise.save()
+        if not _save_named(form, exercise, EXERCISE_NAME_TAKEN):
+            return render(request, 'workouts/exercise_form.html', {'form': form, 'session': session, 'exercise': None})
         if session is not None:
             try:
                 entry = services.add_exercise(session, exercise)
@@ -540,8 +561,7 @@ def exercise_create(request):
 def exercise_edit(request, pk):
     exercise = _own_exercise(request, pk)
     form = ExerciseForm(request.POST if request.method == 'POST' else None, instance=exercise, user=request.user)
-    if request.method == 'POST' and form.is_valid():
-        form.save()
+    if request.method == 'POST' and form.is_valid() and _save_named(form, form.instance, EXERCISE_NAME_TAKEN):
         messages.success(request, f'{exercise.name} saved.')
         return redirect('exercise_list')
     return render(request, 'workouts/exercise_form.html', {'form': form, 'exercise': exercise, 'session': None})
@@ -599,9 +619,9 @@ def template_create(request):
             return redirect('workout_templates')
         template = form.save(commit=False)
         template.owner = request.user
-        template.save()
-        messages.success(request, 'Template created. Now add its exercises.')
-        return redirect('workout_template', template.pk)
+        if _save_named(form, template, TEMPLATE_NAME_TAKEN):
+            messages.success(request, 'Template created. Now add its exercises.')
+            return redirect('workout_template', template.pk)
     return render(request, 'workouts/template_form.html', {'form': form})
 
 
@@ -616,10 +636,10 @@ def template_detail(request, pk):
     if request.method == 'POST':
         if not editable:
             return redirect('workout_template', template.pk)
-        if form.is_valid():
-            form.save()
+        if form.is_valid() and _save_named(form, form.instance, TEMPLATE_NAME_TAKEN):
             messages.success(request, 'Template saved.')
             return redirect('workout_template', template.pk)
+        template.refresh_from_db()  # the page heading keeps the saved name while the form shows the error
     items = list(template.items.select_related('exercise'))
     return render(
         request,
