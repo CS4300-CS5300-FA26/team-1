@@ -1,7 +1,8 @@
 {% comment %}
 Rest timer (logger.js). Hidden until a set is ticked done with the timer on. It counts down from the exercise's rest
 time and beeps when it ends. The countdown itself isn't announced every second: the live region below says when rest
-starts and when it ends. Non-modal, so the rest of the page stays usable.
+starts and when it ends. Non-modal, so the rest of the page stays usable. After a reload, browsers only allow sound
+again after a tap, so the hint asks for one.
 {% endcomment %}
 <div class="rest-timer" role="region" aria-labelledby="rest-timer-label" data-rest-timer hidden>
   <div class="rest-timer__inner">
@@ -12,6 +13,7 @@ starts and when it ends. Non-modal, so the rest of the page stays usable.
     <div class="rest-timer__text">
       <p class="rest-timer__label" id="rest-timer-label">Rest</p>
       <p class="rest-timer__time" data-rest-time>0:00</p>
+      <p class="rest-timer__hint" data-rest-sound-hint hidden>Tap anywhere to hear the end-of-rest sound.</p>
     </div>
     <div class="rest-timer__actions">
       <button type="button" class="btn btn--secondary btn--sm" data-rest-adjust="-15" aria-label="15 seconds less">−15 s</button>

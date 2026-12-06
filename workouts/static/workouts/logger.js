@@ -172,9 +172,11 @@
           input.addEventListener('change', function () {
             Sound.unlock(); // a tap is the moment browsers allow sound to be set up
             var row = rowFor(form);
+            var before = !input.checked;
             save(form, function (ok, data) {
               if (!ok) {
-                input.checked = false;
+                // Show what the server still has: a failed untick leaves the set done (PR #72 review).
+                input.checked = before;
               } else if (row) {
                 row.classList.toggle('set-row--done', !!data.completed);
               }
@@ -215,6 +217,20 @@
       if (!Context) return;
       if (!this.context) this.context = new Context();
       if (this.context.state === 'suspended') this.context.resume();
+      var hint = document.querySelector('[data-rest-sound-hint]');
+      if (hint) hint.hidden = true;
+    },
+
+    // A reload (adding a set or an exercise) starts a new page with no sound allowed yet, while a rest timer carries
+    // on. Browsers allow it again after the user's next tap or key press, so take the first one (PR #72 review).
+    unlockOnNextGesture: function () {
+      var self = this;
+      var events = ['click', 'keydown', 'touchend'];
+      function unlock() {
+        events.forEach(function (name) { document.removeEventListener(name, unlock, true); });
+        self.unlock();
+      }
+      events.forEach(function (name) { document.addEventListener(name, unlock, true); });
     },
     beep: function () {
       if (!this.context) return;
@@ -279,6 +295,8 @@
       var saved = JSON.parse(storageGet(sessionStorage, TIMER_KEY) || 'null');
       if (saved && saved.path === location.pathname && saved.endAt > Date.now()) {
         this.run(saved.endAt, saved.total, saved.name, false);
+        var hint = this.panel.querySelector('[data-rest-sound-hint]');
+        if (hint && setting('rest-sound') && !Sound.context) hint.hidden = false;
       } else {
         storageSet(sessionStorage, TIMER_KEY, null);
       }
@@ -383,6 +401,7 @@
     setUpSets();
     holdSubmitsWhileSaving();
     setUpSettings();
+    Sound.unlockOnNextGesture();
     if (document.querySelector('[data-logger][data-live]')) Timer.init();
   });
 })();

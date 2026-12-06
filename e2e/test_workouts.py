@@ -157,6 +157,38 @@ class WorkoutLoggerBrowserTests(StaticLiveServerTestCase):
         saved = ExerciseSet.objects.get(entry__session=session)
         self.assertEqual(saved.weight, Decimal('150'))
 
+    def test_a_failed_untick_leaves_the_set_done(self):
+        # Regression (PR #72 review): a failed save always unticked the box, so a set the server still had as done
+        # looked not done (and Finish then kept it while the warning said it wouldn't).
+        session = self.start_push_day()
+        block = self.tick_first_set_at('135')
+        self.page.route('**/workouts/sets/*/', lambda route: route.abort())
+        done = block.get_by_label('Set 1 done')
+        done.uncheck()
+        expect(block.get_by_text('Could not save. Check your connection and try again.')).to_be_visible()
+        expect(done).to_be_checked()
+        expect(self.page.locator('[data-sets-done]')).to_have_text('1')
+        first = ExerciseSet.objects.filter(entry__session=session).order_by('entry__position', 'position').first()
+        assert first is not None
+        self.assertTrue(first.completed)
+
+    def test_a_rest_timer_running_across_a_reload_asks_for_a_tap_to_allow_sound(self):
+        # Regression (PR #72 review): after a reload the timer carried on, but browsers allow sound only after a tap
+        # on the new page, so it ended silently. The first tap or key press now allows it, and a hint asks for one.
+        self.start_push_day()
+        self.tick_first_set_at('135')
+        timer = self.page.get_by_role('region', name='Rest · Barbell Bench Press')
+        hint = timer.get_by_text('Tap anywhere to hear the end-of-rest sound.')
+        expect(timer).to_be_visible()
+        expect(hint).to_be_hidden()
+
+        self.page.reload()
+        expect(timer).to_be_visible()
+        expect(hint).to_be_visible()
+        self.page.locator('h1').click()
+        expect(hint).to_be_hidden()
+        self.assertTrue(self.page.evaluate('() => !!(window.AudioContext || window.webkitAudioContext)'))
+
     def test_ticking_a_set_saves_it_and_starts_the_rest_timer(self):
         session = self.start_push_day()
         block = self.first_exercise()
