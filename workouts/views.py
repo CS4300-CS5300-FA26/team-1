@@ -22,6 +22,8 @@ from django.views.decorators.http import require_POST
 from accounts import throttle
 from core.models import UserProfile
 from plans.models import WeeklyPlan
+from plans.services import week_start_for
+from plans.starter import starter_plan
 
 from . import services
 from .forms import (
@@ -220,15 +222,21 @@ def start(request):
 @login_required
 @require_POST
 def start_today(request):
-    """Start today's workout from the weekly plan (the "Log this workout" button on Today's Workout)."""
-    from plans.services import get_weekly_plan
+    """Start today's workout from the weekly plan (the "Log this workout" button on Today's Workout).
 
+    Reads the saved plan only: generating one can call the AI trainer, which this POST must never do before the
+    start throttle is checked (PR #72 review). With no saved plan, it uses the starter plan, as Today's Workout does
+    when generation fails.
+    """
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
     if not profile.onboarding_completed:
         return redirect('onboarding')
-    plan, _starter = get_weekly_plan(profile, timezone.localdate())
-    day = plan['days'][timezone.localdate().weekday()]
-    if not day['exercises']:
+    today = timezone.localdate()
+    saved = WeeklyPlan.objects.filter(user=request.user, week_start=week_start_for(today)).first()
+    plan = saved.data if saved else starter_plan()
+    days = plan.get('days') or []
+    day = days[today.weekday()] if len(days) > today.weekday() else {'name': 'Rest', 'exercises': []}
+    if not day.get('exercises'):
         messages.info(request, 'Today is a rest day in your plan. You can still start an empty workout.')
         return redirect('workouts')
     return _start(request, day['name'], plan_day=day)

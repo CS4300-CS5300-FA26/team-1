@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from core.models import UserProfile
 from plans.models import WeeklyPlan
+from plans.starter import starter_plan
 
 from .models import Exercise, ExerciseSet, SessionExercise, TemplateExercise, WorkoutSession, WorkoutTemplate
 from .test_services import PASSWORD, catalog, log_workout
@@ -168,6 +169,12 @@ class StartTests(WorkoutTestBase):
         self.assertContains(response, 'started a lot of workouts in the last hour')
         self.assertFalse(WorkoutSession.objects.exists())
 
+    def save_plan(self, days):
+        today = timezone.localdate()
+        WeeklyPlan.objects.create(
+            user=self.user, week_start=today - timedelta(days=today.weekday()), data={'days': days}
+        )
+
     def plan_day(self, exercises):
         return {'day': 'Monday', 'name': 'Upper Body A', 'exercises': exercises}
 
@@ -179,9 +186,8 @@ class StartTests(WorkoutTestBase):
                 {'name': 'Not In The Catalog', 'sets': 3, 'reps': '10'},
             ]
         )
-        plan = {'days': [day] * 7, 'macros': {}}
-        with mock.patch('plans.services.get_weekly_plan', return_value=(plan, False)):
-            response = self.client.post(reverse('workout_start_today'))
+        self.save_plan([day] * 7)
+        response = self.client.post(reverse('workout_start_today'))
         session = WorkoutSession.objects.get()
         self.assertRedirects(response, reverse('workout_session', args=[session.pk]))
         self.assertEqual(session.name, 'Upper Body A')
@@ -191,11 +197,32 @@ class StartTests(WorkoutTestBase):
         self.assertEqual([s.seconds for s in entries[1].sets.all()], [30, 30])
 
     def test_today_is_a_rest_day(self):
-        plan = {'days': [self.plan_day([])] * 7, 'macros': {}}
-        with mock.patch('plans.services.get_weekly_plan', return_value=(plan, False)):
-            response = self.client.post(reverse('workout_start_today'), follow=True)
+        self.save_plan([self.plan_day([])] * 7)
+        response = self.client.post(reverse('workout_start_today'), follow=True)
         self.assertContains(response, 'rest day')
         self.assertFalse(WorkoutSession.objects.exists())
+
+    def test_today_never_generates_a_plan(self):
+        # Regression (PR #72 review): with no saved plan, starting today's workout generated one, which can call the
+        # AI trainer, before the start throttle was checked. It now uses the starter plan, as Today's Workout does
+        # when generation fails.
+        today = timezone.localdate()
+        with (
+            mock.patch('plans.services.get_weekly_plan') as generate,
+            mock.patch('plans.ai_trainer.improve_plan') as ai,
+        ):
+            response = self.client.post(reverse('workout_start_today'), follow=True)
+        generate.assert_not_called()
+        ai.assert_not_called()
+        self.assertFalse(WeeklyPlan.objects.exists())
+        day = starter_plan()['days'][today.weekday()]
+        if day['exercises']:
+            session = WorkoutSession.objects.get()
+            self.assertEqual(session.name, day['name'])
+            self.assertEqual(session.entries.count(), len(day['exercises']))
+        else:
+            self.assertContains(response, 'rest day')
+            self.assertFalse(WorkoutSession.objects.exists())
 
     def test_today_needs_onboarding(self):
         self.client.force_login(self.make_user('newbie', onboarded=False))
