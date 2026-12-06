@@ -260,6 +260,20 @@ class ProgressTests(TestCase):
         tips = services.plan_progress(self.user, self.plan('Barbell Bench Press', 3, '8-12'), self.week_start)
         self.assertEqual(tips, {'Barbell Bench Press': 'You hit every rep last week at 135 lb. Try 140 lb.'})
 
+    def test_weight_suggestion_uses_only_sets_that_hit_the_target(self):
+        # Regression (PR #72 review): the top weight came from every done set, so one heavy set that missed the
+        # target (or a single heavy set among lighter ones) earned a jump from that heavy weight.
+        bench = catalog('Barbell Bench Press')
+        sets = [(Decimal('50'), 12, None, True)] * 3 + [(Decimal('100'), 3, None, True)]
+        log_workout(self.user, bench, sets, started_at=self.last_week)
+        squat = catalog('Barbell Back Squat')
+        sets = [(Decimal('135'), 12, None, True)] * 2 + [(Decimal('185'), 12, None, True)]
+        log_workout(self.user, squat, sets, started_at=self.last_week)
+        plan = self.plan('Barbell Bench Press', 3, '8-12') + self.plan('Barbell Back Squat', 3, '8-12')
+        tips = services.plan_progress(self.user, plan, self.week_start)
+        self.assertEqual(tips['Barbell Bench Press'], 'You hit every rep last week at 50 lb. Try 55 lb.')
+        self.assertEqual(tips['Barbell Back Squat'], 'You hit every rep last week at 135 lb. Try 140 lb.')
+
     def test_missing_reps_or_sets_earns_no_suggestion(self):
         bench = catalog('Barbell Bench Press')
         log_workout(

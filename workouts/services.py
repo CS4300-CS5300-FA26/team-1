@@ -370,10 +370,13 @@ def _suggestion(entry, sets_needed, _low, high, unit):
         if high >= 600:
             return f'You finished every set last week. Try {(high + step) // 60} minutes.'
         return f'You held every set last week. Try {high + step} seconds.'
-    weights = [s.weight for s in done if s.weight]
-    if entry.exercise.tracking == 'weight_reps' and weights:
-        top = max(weights)
-        return f'You hit every rep last week at {_lb(top)} lb. Try {_lb(top + WEIGHT_STEP_LB)} lb.'
+    if entry.exercise.tracking == 'weight_reps':
+        # The heaviest weight every prescribed set reached the rep target at: a heavier set that fell short (or a
+        # single heavy set) doesn't earn a jump (PR #72 review).
+        met = sorted((s.weight or 0 for s in done if (s.reps or 0) >= high), reverse=True)
+        top = met[sets_needed - 1]
+        if top:
+            return f'You hit every rep last week at {_lb(top)} lb. Try {_lb(top + WEIGHT_STEP_LB)} lb.'
     return f'You hit every rep last week. Try {high + 2} reps a set.'
 
 
