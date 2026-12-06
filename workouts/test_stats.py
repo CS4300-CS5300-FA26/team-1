@@ -185,6 +185,14 @@ class ChartGeometryTests(TestCase):
         self.assertTrue(tall['path'].startswith('M'))
         self.assertEqual(empty['path'], '')
 
+    def test_bar_shares_use_the_axis_scale(self):
+        points = [
+            stats.WeekPoint(MONDAY - timedelta(weeks=1), volume=Decimal('4200')),
+            stats.WeekPoint(MONDAY, volume=Decimal('1250'), is_current=True),
+        ]
+        self.assertEqual([bar['share'] for bar in stats.volume_chart(points)['bars']], [84.0, 25.0])
+        self.assertEqual(stats.volume_chart([stats.WeekPoint(MONDAY, is_current=True)])['bars'][0]['share'], 0)
+
     def test_empty_chart(self):
         chart = stats.volume_chart([stats.WeekPoint(MONDAY, is_current=True)])
         self.assertEqual(len(chart['ticks']), 1)
@@ -233,6 +241,10 @@ class DashboardPageTests(TestCase):
         self.assertContains(response, 'Weekly volume')
         self.assertContains(response, 'class="chart__bar"')
         self.assertContains(response, 'This week: 3,000 pounds, 3 workouts')
+        # The narrow-screen list of the same bars (PR #73 review): this week's 3,000 lb on a 5,000 lb axis.
+        self.assertContains(response, '<span class="chart-list__label">This week</span>', html=False)
+        self.assertContains(response, '<rect class="chart-list__bar" width="60.0" height="10"></rect>', html=True)
+        self.assertContains(response, '<span class="chart-list__value">3,000 lb</span>', html=True)
         self.assertContains(response, 'Show as a table')
         self.assertContains(response, 'Personal bests')
         self.assertContains(response, '100 lb × 10')

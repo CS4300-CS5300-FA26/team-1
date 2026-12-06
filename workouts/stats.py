@@ -206,6 +206,9 @@ def volume_chart(points: list[WeekPoint], width: int = 640, height: int = 220):
 
     One series, one colour. Bars sit on the baseline with a 4-unit rounded top, a "nice" y-axis maximum with three
     gridlines, and every bar keeps a minimum height of 0 (an empty week shows no bar, and the table says 0).
+
+    The SVG scales with its box, text included, so on narrow screens the template shows the same bars as a list with
+    HTML labels instead (`share` is each bar's length there); see `.chart-list` in theme.css (PR #73 review).
     """
     left, right, top, bottom = 56, 8, 12, 28
     plot_w, plot_h = width - left - right, height - top - bottom
@@ -229,6 +232,8 @@ def volume_chart(points: list[WeekPoint], width: int = 640, height: int = 220):
                 'cx': round(x + bar_w / 2, 1),
                 'value_y': round(y - 6, 1),
                 'path': _top_rounded_bar(x, y, bar_w, h, radius) if h > 0 else '',
+                # Length on the 0-100 track of the narrow-screen list (same scale as the columns).
+                'share': round(float(point.volume) / float(axis_max) * 100, 1) if axis_max else 0,
             }
         )
     ticks = (

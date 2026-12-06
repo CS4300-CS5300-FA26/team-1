@@ -2783,7 +2783,7 @@ button.picker-item:hover { background: var(--color-surface-raised); border-color
 /* Weekly volume chart: one series in the primary colour (>= 3:1 on the card in both modes), bars on the baseline
    with rounded tops, recessive grid and axis text. Every bar is focusable and has a tooltip (<title>), and the same
    numbers are in the table under it. */
-.chart { margin: var(--space-4) 0 0; }
+.chart { margin: var(--space-4) 0 0; container-type: inline-size; }
 .chart__svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart__grid { stroke: var(--color-border); stroke-width: 1; }
 .chart__baseline { stroke: var(--color-border-strong); stroke-width: 1; }
@@ -2796,6 +2796,27 @@ button.picker-item:hover { background: var(--color-surface-raised); border-color
 .chart__mark:hover .chart__hit,
 .chart__mark:focus-visible .chart__hit { fill: var(--color-surface-raised); }
 .chart__mark:focus-visible .chart__hit { stroke: var(--color-focus); stroke-width: 3; }
+
+/* Narrow screens: the 640-unit SVG would scale its 12-unit text down to a few pixels, so the chart becomes a list of
+   horizontal bars with ordinary text. Below 40rem the column chart would drop under 1:1. */
+.chart-list { display: none; margin: 0; padding: 0; list-style: none; }
+.chart-list__row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+.chart-list__label { color: var(--color-text-muted); }
+.chart-list__row--current .chart-list__label { color: var(--color-text); font-weight: 750; }
+.chart-list__value { font-variant-numeric: tabular-nums; font-weight: 650; text-align: right; }
+.chart-list__track { display: block; width: 100%; height: 0.75rem; background: var(--color-surface-raised); border-radius: var(--radius-pill); }
+.chart-list__bar { fill: var(--color-primary); }
+
+@container (max-width: 40rem) {
+  .chart__svg { display: none; }
+  .chart-list { display: grid; gap: var(--space-2); }
+}
 
 /* Personal bests. */
 .record-list {

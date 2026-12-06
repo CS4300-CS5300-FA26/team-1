@@ -115,6 +115,18 @@
           </g>
         {% endfor %}
       </svg>
+      {# Narrow screens: the SVG's text would shrink with it, so the same bars are listed with HTML labels. #}
+      <ol class="chart-list" aria-labelledby="volume-heading">
+        {% for bar in chart.bars %}
+          <li class="chart-list__row{% if bar.point.is_current %} chart-list__row--current{% endif %}">
+            <span class="chart-list__label">{{ bar.point.label }}</span>
+            <svg class="chart-list__track" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <rect class="chart-list__bar" width="{{ bar.share }}" height="10"></rect>
+            </svg>
+            <span class="chart-list__value">{{ bar.point.volume|pounds }} lb</span>
+          </li>
+        {% endfor %}
+      </ol>
       {% if not has_history %}<figcaption class="text-muted text-sm">Your weeks fill in here as you log workouts.</figcaption>{% endif %}
     </figure>
     <details class="disclosure mt-4">
