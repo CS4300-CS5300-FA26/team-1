@@ -137,8 +137,24 @@ def last_performance(user, exercise, before=None, exclude_session=None):
     return list(entry.sets.filter(completed=True)) if entry else []
 
 
+def _lock(row):
+    """Lock `row` (SELECT ... FOR UPDATE) until the surrounding transaction ends.
+
+    The caps below count rows and then insert; without a lock, simultaneous requests could all pass the count and
+    together go over it (PR #72 review). Locking the parent (the user, workout, exercise or template) makes them take
+    turns. Call it inside transaction.atomic(), together with the insert. SQLite, used only locally, ignores it.
+    """
+    row._meta.model._default_manager.select_for_update().filter(pk=row.pk).values_list('pk', flat=True).first()
+
+
 def add_exercise(session, exercise, target_sets=None, target_reps=None):
     """Add an exercise to a workout, prefilled from last time (or empty sets aiming at the target)."""
+    with transaction.atomic():
+        _lock(session)
+        return _add_exercise(session, exercise, target_sets, target_reps)
+
+
+def _add_exercise(session, exercise, target_sets, target_reps):
     if session.entries.count() >= MAX_ENTRIES_PER_SESSION:
         raise WorkoutError(f'A workout can have up to {MAX_ENTRIES_PER_SESSION} exercises.')
     position = (session.entries.aggregate(top=Max('position'))['top'] or 0) + 1
@@ -164,6 +180,12 @@ def add_exercise(session, exercise, target_sets=None, target_reps=None):
 
 def add_set(entry):
     """Add a set that repeats the entry's last one."""
+    with transaction.atomic():
+        _lock(entry)
+        return _add_set(entry)
+
+
+def _add_set(entry):
     existing = list(entry.sets.all())
     if len(existing) >= MAX_SETS_PER_ENTRY:
         raise WorkoutError(f'An exercise can have up to {MAX_SETS_PER_ENTRY} sets.')
@@ -203,11 +225,15 @@ def name_taken(model, user, name, exclude_pk=None, own_only=False):
 
 
 def check_can_create_exercise(user):
+    """Refuse a new custom exercise past the cap. Call inside transaction.atomic() with the insert."""
+    _lock(user)
     if Exercise.objects.filter(owner=user).count() >= MAX_CUSTOM_EXERCISES:
         raise WorkoutError(f'You can have up to {MAX_CUSTOM_EXERCISES} exercises of your own.')
 
 
 def check_can_create_template(user):
+    """Refuse a new template past the cap. Call inside transaction.atomic() with the insert."""
+    _lock(user)
     if WorkoutTemplate.objects.filter(owner=user).count() >= MAX_TEMPLATES:
         raise WorkoutError(f'You can have up to {MAX_TEMPLATES} templates.')
 
@@ -217,14 +243,16 @@ def exercise_in_history(exercise):
 
 
 def add_template_item(template, exercise, target_sets=DEFAULT_TARGET_SETS, target_reps=None):
-    if template.items.count() >= MAX_TEMPLATE_ITEMS:
-        raise WorkoutError(f'A template can have up to {MAX_TEMPLATE_ITEMS} exercises.')
     if target_reps is None:
         target_reps = DEFAULT_TARGET_SECONDS if exercise.tracking == 'time' else DEFAULT_TARGET_REPS
-    position = (template.items.aggregate(top=Max('position'))['top'] or 0) + 1
-    return TemplateExercise.objects.create(
-        template=template, exercise=exercise, position=position, target_sets=target_sets, target_reps=target_reps
-    )
+    with transaction.atomic():
+        _lock(template)
+        if template.items.count() >= MAX_TEMPLATE_ITEMS:
+            raise WorkoutError(f'A template can have up to {MAX_TEMPLATE_ITEMS} exercises.')
+        position = (template.items.aggregate(top=Max('position'))['top'] or 0) + 1
+        return TemplateExercise.objects.create(
+            template=template, exercise=exercise, position=position, target_sets=target_sets, target_reps=target_reps
+        )
 
 
 def unique_template_name(user, name):
@@ -257,8 +285,8 @@ def _create_template_with_free_name(user, name, **fields):
 
 def copy_template(user, source, name=None):
     """A user's own copy of a template (theirs or an example), to edit."""
-    check_can_create_template(user)
     with transaction.atomic():
+        check_can_create_template(user)
         template = _create_template_with_free_name(user, name or source.name, description=source.description)
         TemplateExercise.objects.bulk_create(
             TemplateExercise(
@@ -275,8 +303,8 @@ def copy_template(user, source, name=None):
 
 def template_from_session(user, session, name):
     """Save a logged workout's exercises (with how many sets were done) as a new template."""
-    check_can_create_template(user)
     with transaction.atomic():
+        check_can_create_template(user)
         template = _create_template_with_free_name(user, name)
         for position, entry in enumerate(session.entries.select_related('exercise').prefetch_related('sets')):
             sets = [s for s in entry.sets.all() if s.completed] or list(entry.sets.all())

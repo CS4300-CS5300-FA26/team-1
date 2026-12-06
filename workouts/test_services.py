@@ -1,11 +1,13 @@
 """Workout logging rules (story D-9): the catalog, history prefill, finishing, templates, and plan progress."""
 
+import threading
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from unittest import mock, skipUnless
 
 from django.contrib.auth.models import User
-from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.db import IntegrityError, connection, transaction
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
 from plans.generator import EXERCISES as PLAN_EXERCISES
@@ -16,6 +18,7 @@ from .models import (
     MAX_ENTRIES_PER_SESSION,
     MAX_SETS_PER_ENTRY,
     MAX_TEMPLATE_SETS,
+    MAX_TEMPLATES,
     Exercise,
     ExerciseSet,
     SessionExercise,
@@ -241,6 +244,69 @@ class TemplateRuleTests(TestCase):
     def test_name_taken_includes_built_ins(self):
         self.assertTrue(services.name_taken(Exercise, self.user, '  plank '))
         self.assertFalse(services.name_taken(Exercise, self.user, 'Zercher Squat'))
+
+
+class CapLockTests(TestCase):
+    """Each capped insert locks the row the cap belongs to (PR #72 review: concurrent requests could pass the count)."""
+
+    def test_every_capped_insert_locks_its_parent(self):
+        user = make_user()
+        session = log_workout(user, catalog('Push-Up'), [(None, 10, None, True)], finished=False)
+        entry = session.entries.get()
+        template = WorkoutTemplate.objects.create(owner=user, name='Mine')
+        with mock.patch.object(services, '_lock', wraps=services._lock) as lock:
+            services.add_exercise(session, catalog('Plank'))
+            services.add_set(entry)
+            services.add_template_item(template, catalog('Plank'))
+            with transaction.atomic():
+                services.check_can_create_exercise(user)
+            services.copy_template(user, template)
+            services.template_from_session(user, session, 'From workout')
+        self.assertEqual([call.args[0] for call in lock.call_args_list], [session, entry, template, user, user, user])
+
+
+@skipUnless(connection.features.has_select_for_update, 'Needs row locks (PostgreSQL, as in CI and production).')
+class CapRaceTests(TransactionTestCase):
+    def test_a_second_request_waits_and_then_sees_the_cap(self):
+        user = make_user()
+        WorkoutTemplate.objects.bulk_create(
+            WorkoutTemplate(owner=user, name=f'T{number}') for number in range(MAX_TEMPLATES - 1)
+        )
+        first_holds_lock, first_may_commit = threading.Event(), threading.Event()
+        outcome = []
+
+        def first():
+            try:
+                with transaction.atomic():
+                    services.check_can_create_template(user)
+                    WorkoutTemplate.objects.create(owner=user, name='Last one')
+                    first_holds_lock.set()
+                    first_may_commit.wait(10)
+            finally:
+                connection.close()
+
+        def second():
+            try:
+                first_holds_lock.wait(10)
+                with transaction.atomic():
+                    services.check_can_create_template(user)
+                    outcome.append('allowed')
+            except services.WorkoutError:
+                outcome.append('refused')
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=first), threading.Thread(target=second)]
+        for thread in threads:
+            thread.start()
+        first_holds_lock.wait(10)
+        threads[1].join(1)
+        self.assertTrue(threads[1].is_alive(), 'the second check did not wait for the first to finish')
+        first_may_commit.set()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual(outcome, ['refused'])
+        self.assertEqual(WorkoutTemplate.objects.filter(owner=user).count(), MAX_TEMPLATES)
 
 
 class ProgressTests(TestCase):

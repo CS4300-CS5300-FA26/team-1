@@ -553,14 +553,16 @@ def exercise_create(request):
     session = _session_from_query(request)
     form = ExerciseForm(request.POST if request.method == 'POST' else None, user=request.user)
     if request.method == 'POST' and form.is_valid():
+        exercise = form.save(commit=False)
+        exercise.owner = request.user
         try:
-            services.check_can_create_exercise(request.user)
+            with transaction.atomic():  # the cap check locks the user until the exercise is saved
+                services.check_can_create_exercise(request.user)
+                saved = _save_named(form, exercise, EXERCISE_NAME_TAKEN)
         except services.WorkoutError as error:
             messages.error(request, str(error))
             return redirect('exercise_list')
-        exercise = form.save(commit=False)
-        exercise.owner = request.user
-        if not _save_named(form, exercise, EXERCISE_NAME_TAKEN):
+        if not saved:
             return render(request, 'workouts/exercise_form.html', {'form': form, 'session': session, 'exercise': None})
         if session is not None:
             try:
@@ -630,14 +632,16 @@ def template_list(request):
 def template_create(request):
     form = TemplateForm(request.POST if request.method == 'POST' else None, user=request.user)
     if request.method == 'POST' and form.is_valid():
+        template = form.save(commit=False)
+        template.owner = request.user
         try:
-            services.check_can_create_template(request.user)
+            with transaction.atomic():  # the cap check locks the user until the template is saved
+                services.check_can_create_template(request.user)
+                saved = _save_named(form, template, TEMPLATE_NAME_TAKEN)
         except services.WorkoutError as error:
             messages.error(request, str(error))
             return redirect('workout_templates')
-        template = form.save(commit=False)
-        template.owner = request.user
-        if _save_named(form, template, TEMPLATE_NAME_TAKEN):
+        if saved:
             messages.success(request, 'Template created. Now add its exercises.')
             return redirect('workout_template', template.pk)
     return render(request, 'workouts/template_form.html', {'form': form})
