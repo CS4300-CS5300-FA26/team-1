@@ -667,7 +667,7 @@ class SetPasswordTests(TestCase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(PASSWORD))
         self.assertEqual(int(self.client.session['_auth_user_id']), self.user.pk)
-        self.assertEqual(self.client.get(reverse('onboarding')).status_code, 200)
+        self.assertEqual(self.client.get(reverse('onboarding'), follow=True).status_code, 200)
 
     def test_onboarded_users_continue_to_the_dashboard(self):
         UserProfile.objects.filter(user=self.user).update(onboarding_completed=True)

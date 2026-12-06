@@ -1,19 +1,125 @@
 {% extends "core/base.html" %}
-{% block main_class %}page page--centered{% endblock %}
+{% block title %}FitPro: workouts, meal prep and groceries for beginners on a budget{% endblock %}
+{% block main_class %}page page--flush{% endblock %}
 {% block body %}
-  <section class="hero">
-    <h1>FitPro</h1>
-    <p class="hero__lede">Workouts, meal prep, and playlists for beginners and budget-conscious students. Coming soon.</p>
-    {% if user.is_authenticated %}
-      <p class="text-muted">Signed in as {{ user.username }}.</p>
-      <div class="cluster cluster--center">
-        <a class="btn btn--primary" href="{% url 'dashboard' %}">Go to your dashboard</a>
+  <section class="landing-hero" aria-labelledby="hero-heading">
+    <div class="container landing-hero__grid">
+      <div class="landing-hero__copy stagger">
+        <p class="eyebrow">For beginners and students on a budget</p>
+        <h1 id="hero-heading" class="landing-hero__title">Train smarter. Eat better. <span class="text-gradient">Spend less.</span></h1>
+        <p class="hero__lede">FitPro builds your week for you: a workout plan that fits your equipment, meals that hit your macros, and a grocery list that fits your budget.</p>
+        {% if user.is_authenticated %}
+          <div class="cluster">
+            <a class="btn btn--primary btn--lg" href="{% url 'dashboard' %}">Go to your dashboard</a>
+          </div>
+          <p class="text-muted text-sm">Signed in as {{ user.username }}.</p>
+        {% else %}
+          <div class="cluster">
+            <a class="btn btn--primary btn--lg" href="{% url 'register' %}">Get started free</a>
+            <a class="btn btn--secondary btn--lg" href="{% url 'login' %}">Log in</a>
+          </div>
+          <ul class="check-list" aria-label="Why FitPro">
+            <li>Free to use</li>
+            <li>No gym needed</li>
+            <li>Set up in about two minutes</li>
+          </ul>
+        {% endif %}
       </div>
-    {% else %}
-      <div class="cluster cluster--center">
-        <a class="btn btn--primary" href="{% url 'register' %}">Create an account</a>
-        <a class="btn btn--secondary" href="{% url 'login' %}">Log in</a>
+      {# A picture of the app, made of HTML so it stays sharp and follows the colour scheme. Decorative, so hidden from screen readers. #}
+      <div class="phone-mock" aria-hidden="true">
+        <div class="phone-mock__screen">
+          <p class="phone-mock__eyebrow">Today</p>
+          <p class="phone-mock__title">Upper Body A</p>
+          <div class="phone-mock__progress"><span></span></div>
+          <ul class="phone-mock__list">
+            <li><span>Dumbbell Bench Press</span><span>3 × 8–12</span></li>
+            <li><span>One-Arm Dumbbell Row</span><span>3 × 8–12</span></li>
+            <li><span>Dumbbell Shoulder Press</span><span>3 × 8–12</span></li>
+            <li><span>Banded Lat Pulldown</span><span>3 × 10–15</span></li>
+          </ul>
+          <div class="phone-mock__chips">
+            <span>2,350 kcal</span><span>165 g protein</span><span>$48 / week</span>
+          </div>
+        </div>
       </div>
-    {% endif %}
+    </div>
+  </section>
+
+  <section class="landing-section" aria-labelledby="features-heading">
+    <div class="container">
+      <div class="landing-section__intro">
+        <p class="eyebrow">What you get</p>
+        <h2 id="features-heading" class="landing-section__title">Everything for your week, in one place</h2>
+      </div>
+      <ul class="grid-auto stagger">
+        <li class="card feature-card">
+          <span class="icon-badge" aria-hidden="true">🏋️</span>
+          <h3>A workout plan that fits you</h3>
+          <p>Full body, upper/lower, or push/pull/legs, built for your experience and the equipment you have. A fresh split each week keeps it interesting.</p>
+        </li>
+        <li class="card feature-card">
+          <span class="icon-badge icon-badge--accent" aria-hidden="true">🥗</span>
+          <h3>Meals that hit your macros</h3>
+          <p>A week of breakfasts, lunches, and dinners aimed at your calorie and protein targets, with every recipe's ingredients and steps.</p>
+        </li>
+        <li class="card feature-card">
+          <span class="icon-badge icon-badge--warm" aria-hidden="true">🛒</span>
+          <h3>A grocery list with prices</h3>
+          <p>Ingredients from the whole week combined into one list, with an estimated cost so you know you're within your budget before you shop.</p>
+        </li>
+        <li class="card feature-card">
+          <span class="icon-badge" aria-hidden="true">🎧</span>
+          <h3>Music when you start</h3>
+          <p>Link Spotify and a playlist for today's workout starts playing when you do.</p>
+        </li>
+        <li class="card feature-card">
+          <span class="icon-badge icon-badge--accent" aria-hidden="true">🌱</span>
+          <h3>Made for beginners</h3>
+          <p>Clear sets and reps, bodyweight options for every move, and nothing you have to figure out on your own.</p>
+        </li>
+        <li class="card feature-card">
+          <span class="icon-badge icon-badge--warm" aria-hidden="true">🔒</span>
+          <h3>Private by default</h3>
+          <p>Your plan, your measurements, and your history are only ever shown to you.</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="landing-section landing-section--tinted" aria-labelledby="how-heading">
+    <div class="container">
+      <div class="landing-section__intro">
+        <p class="eyebrow">How it works</p>
+        <h2 id="how-heading" class="landing-section__title">Three steps to your first week</h2>
+      </div>
+      <ol class="how-steps stagger">
+        <li class="how-steps__item">
+          <h3>Tell us about you</h3>
+          <p>Your goal, experience, equipment, and food budget. A few quick questions, one at a time.</p>
+        </li>
+        <li class="how-steps__item">
+          <h3>Get your week</h3>
+          <p>FitPro builds your workouts, macro targets, meals, and grocery list from your answers.</p>
+        </li>
+        <li class="how-steps__item">
+          <h3>Train and repeat</h3>
+          <p>Follow the plan, switch up your split when you want, and get a new week every Monday.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="landing-section" aria-labelledby="cta-heading">
+    <div class="container">
+      <div class="cta-band">
+        <h2 id="cta-heading">Ready for your first week?</h2>
+        <p>It's free, and your plan is ready as soon as you finish setting up.</p>
+        {% if user.is_authenticated %}
+          <a class="btn btn--inverse btn--lg" href="{% url 'dashboard' %}">Go to your dashboard</a>
+        {% else %}
+          <a class="btn btn--inverse btn--lg" href="{% url 'register' %}">Create your free account</a>
+        {% endif %}
+      </div>
+    </div>
   </section>
 {% endblock %}

@@ -1,0 +1,41 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Edit your settings | FitPro{% endblock %}
+{% block extra_head %}<script src="{% static 'core/js/onboarding.js' %}" defer></script>{% endblock %}
+{% block body %}
+  <div class="card card--wide">
+    <p class="eyebrow"><a href="{% url 'user_profile' %}">Profile</a> / Settings</p>
+    <h1 class="card__title">Edit your settings</h1>
+    <p class="card__subtitle">These are your onboarding answers. Your workout plan and macro targets use changes from next week.</p>
+    <form method="post" class="form" novalidate>
+      {% csrf_token %}
+      {% include "core/_error_summary.html" %}
+      <section class="settings-section stack" aria-labelledby="training-heading">
+        <h2 class="h3" id="training-heading">Training</h2>
+        {% include "core/_form_field.html" with field=form.goal %}
+        {% include "core/_form_field.html" with field=form.experience_level %}
+        {% include "core/_form_field.html" with field=form.equipment %}
+      </section>
+      <section class="settings-section stack" aria-labelledby="body-heading">
+        <h2 class="h3" id="body-heading">About you</h2>
+        <fieldset class="form-field form-fieldset">
+          <legend>Height</legend>
+          <div class="field-row">
+            {% include "core/_form_field.html" with field=form.height_feet unit="ft" %}
+            {% include "core/_form_field.html" with field=form.height_extra_inches unit="in" %}
+          </div>
+        </fieldset>
+        {% include "core/_form_field.html" with field=form.weight unit="lb" %}
+      </section>
+      <section class="settings-section stack" aria-labelledby="food-heading">
+        <h2 class="h3" id="food-heading">Food</h2>
+        {% include "core/_form_field.html" with field=form.weekly_food_budget unit="$" prefix=True %}
+        {% include "core/_form_field.html" with field=form.planned_meals %}
+      </section>
+      <div class="wizard__actions">
+        <a class="btn btn--secondary" href="{% url 'user_profile' %}">Cancel</a>
+        <button type="submit" class="btn btn--primary btn--lg">Save settings</button>
+      </div>
+    </form>
+  </div>
+{% endblock %}

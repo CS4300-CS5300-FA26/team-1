@@ -1,0 +1,38 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}{{ step.nav_label }}: step {{ number }} of {{ total }} | Get started | FitPro{% endblock %}
+{% block extra_head %}<script src="{% static 'core/js/onboarding.js' %}" defer></script>{% endblock %}
+{% block body %}
+  <div class="card wizard">
+    {% include "core/onboarding/_header.html" %}
+    <div class="wizard__body animate-rise">
+      <h1 class="wizard__title">{{ step.title }}</h1>
+      <p class="card__subtitle">{{ step.lede }}</p>
+      <form method="post" class="form" novalidate>
+        {% csrf_token %}
+        {% include "core/_error_summary.html" %}
+        {% if step.slug == "body" %}
+          <fieldset class="form-field form-fieldset">
+            <legend>Height</legend>
+            <div class="field-row">
+              {% include "core/_form_field.html" with field=form.height_feet unit="ft" %}
+              {% include "core/_form_field.html" with field=form.height_extra_inches unit="in" %}
+            </div>
+          </fieldset>
+          {% include "core/_form_field.html" with field=form.weight unit="lb" %}
+        {% elif step.slug == "food" %}
+          {% include "core/_form_field.html" with field=form.weekly_food_budget unit="$" prefix=True %}
+          {% include "core/_form_field.html" with field=form.planned_meals %}
+        {% else %}
+          {% include "core/_form_fields.html" with hide_non_field_errors=True %}
+        {% endif %}
+        <div class="wizard__actions">
+          {% if previous %}
+            <a class="btn btn--secondary" href="{% url 'onboarding_step' previous.slug %}">Back</a>
+          {% endif %}
+          <button type="submit" class="btn btn--primary btn--lg">{% if is_last %}Review my answers{% else %}Continue{% endif %}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock %}

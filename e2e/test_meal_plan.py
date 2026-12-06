@@ -65,7 +65,7 @@ class MealPlanBrowserTests(StaticLiveServerTestCase):
         self.page.get_by_label('Email or username').fill('e2e@example.com')
         self.page.get_by_label('Password').fill(PASSWORD)
         self.page.get_by_role('button', name='Log in', exact=True).click()
-        self.page.wait_for_url('**/onboarding/' if not onboarded else '**/dashboard/')
+        self.page.wait_for_url('**/onboarding/goal/' if not onboarded else '**/dashboard/')
 
     def open_meal_plan(self):
         # On phone widths the main nav is collapsed behind the header's Menu button (ADR-019), so open it first,
@@ -88,16 +88,28 @@ class MealPlanBrowserTests(StaticLiveServerTestCase):
 
     def test_onboarding_meal_checkboxes_shape_the_plan(self):
         self.log_in(onboarded=False)
-        for meal in ('Breakfast', 'Lunch', 'Dinner'):
-            self.assertTrue(self.page.get_by_label(meal, exact=True).is_checked())
-        self.page.get_by_label('Your goal').select_option('build_muscle')
-        self.page.get_by_label('Height (inches)').fill('70')
+        # The onboarding wizard asks one question per screen.
+        self.page.get_by_label('Build muscle').check()
+        self.page.get_by_role('button', name='Continue').click()
+        self.page.wait_for_url('**/onboarding/body/')
+        self.page.get_by_label('Feet').fill('5')
+        self.page.get_by_label('Inches').fill('10')
         self.page.get_by_label('Weight (lb)').fill('180')
-        self.page.get_by_label('Experience level').select_option('beginner')
-        self.page.get_by_label('Weekly food budget ($)').fill('40')
-        self.page.get_by_label('Lunch', exact=True).uncheck()
+        self.page.get_by_role('button', name='Continue').click()
+        self.page.wait_for_url('**/onboarding/experience/')
+        self.page.get_by_label('Beginner').check()
+        self.page.get_by_role('button', name='Continue').click()
+        self.page.wait_for_url('**/onboarding/equipment/')
         self.page.get_by_label('Dumbbells').check()
-        self.page.get_by_role('button', name='Finish').click()
+        self.page.get_by_role('button', name='Continue').click()
+        self.page.wait_for_url('**/onboarding/food/')
+        for meal in ('Breakfast', 'Lunch', 'Dinner'):
+            self.assertTrue(self.page.get_by_label(meal).is_checked())
+        self.page.get_by_label('Weekly food budget ($)').fill('40')
+        self.page.get_by_label('Lunch').uncheck()
+        self.page.get_by_role('button', name='Review my answers').click()
+        self.page.wait_for_url('**/onboarding/review/')
+        self.page.get_by_role('button', name='Finish and build my plan').click()
         self.page.wait_for_url('**/dashboard/')
         self.open_meal_plan()
         eyebrows = self.visible_cards().locator('.eyebrow').evaluate_all('els => els.map(e => e.textContent)')

@@ -1,0 +1,28 @@
+{% comment %}Wizard progress: "Step n of N" in words, a progress bar, and the list of steps (answered ones link back).{% endcomment %}
+<div class="wizard__header">
+  <div class="cluster cluster--between">
+    <p class="eyebrow mb-0" id="wizard-progress-label">{% if redo %}Redoing onboarding · {% endif %}{% if number %}Step {{ number }} of {{ total }}{% else %}Review{% endif %}</p>
+    {% if redo %}
+      <form method="post" action="{% url 'onboarding_cancel' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--ghost btn--sm">Cancel and keep my settings</button>
+      </form>
+    {% endif %}
+  </div>
+  <progress class="progress" max="{{ total|add:1 }}" value="{% if number %}{{ number }}{% else %}{{ total|add:1 }}{% endif %}" aria-labelledby="wizard-progress-label"></progress>
+  <nav aria-label="Onboarding steps">
+    <ol class="wizard__steps">
+      {% for item in step_list %}
+        <li class="wizard__step{% if item.answered %} wizard__step--done{% endif %}">
+          {% if item.current %}
+            <span aria-current="step">{{ item.step.nav_label }}</span>
+          {% elif item.reachable %}
+            <a href="{% url 'onboarding_step' item.step.slug %}">{{ item.step.nav_label }}{% if item.answered %}<span class="visually-hidden"> (answered)</span>{% endif %}</a>
+          {% else %}
+            <span>{{ item.step.nav_label }}</span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+  </nav>
+</div>

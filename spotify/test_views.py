@@ -252,7 +252,7 @@ class LoginTests(SpotifyViewTestCase):
 
     def test_users_who_havent_onboarded_go_to_onboarding(self):
         self.link_to(self.make_user(onboarded=False))
-        self.assertRedirects(approve(self.client, 'login'), reverse('onboarding'))
+        self.assertRedirects(approve(self.client, 'login'), reverse('onboarding'), target_status_code=302)
 
     def test_a_matching_email_is_never_used_to_log_in(self):
         # Someone puts a FitPro user's email on their own Spotify account. Spotify doesn't verify it.
@@ -337,13 +337,15 @@ class SignupTests(SpotifyViewTestCase):
         self.sign_up_and_confirm()
         response = self.client.post(reverse('set_password'), {'new_password1': PASSWORD, 'new_password2': PASSWORD})
 
-        self.assertRedirects(response, reverse('onboarding'))
+        self.assertRedirects(response, reverse('onboarding'), target_status_code=302)
         user = SpotifyAccount.objects.get().user
         self.assertTrue(user.check_password(PASSWORD))
         self.assertEqual(int(self.client.session['_auth_user_id']), user.pk)  # still logged in
         self.client.logout()
         response = self.client.post(reverse('login'), {'username': 'dj@example.com', 'password': PASSWORD})
-        self.assertRedirects(response, reverse('onboarding'))  # the real login form, which accepts an email
+        self.assertRedirects(
+            response, reverse('onboarding'), target_status_code=302
+        )  # the real login form, which accepts an email
 
     def test_once_a_password_is_set_spotify_can_be_disconnected(self):
         self.sign_up_and_confirm()

@@ -29,7 +29,12 @@ urlpatterns = [
     path('spotify/', include('spotify.urls')),
     # path('admin/', admin.site.urls),  # admin disabled, see ADR-007
     path('users/', views.user_profile_view, name='user_profile'),
+    path('users/settings/', views.edit_profile, name='edit_profile'),
     path('onboarding/', views.onboarding, name='onboarding'),
+    path('onboarding/review/', views.onboarding_review, name='onboarding_review'),
+    path('onboarding/restart/', views.onboarding_restart, name='onboarding_restart'),
+    path('onboarding/cancel/', views.onboarding_cancel, name='onboarding_cancel'),
+    path('onboarding/<slug:step>/', views.onboarding_step, name='onboarding_step'),
     path('dashboard/', views.dashboard, name='dashboard'),
     path('plans/', include('plans.urls')),
     path('', include('nutrition.urls')),

@@ -1,0 +1,16 @@
+{% comment %}
+Error summary for a form that failed validation: announced on load (role="alert"), one line per field error with a
+link that moves focus to the field (the first option of a radio or checkbox group), and any form-wide errors. Usage: {% include "core/_error_summary.html" %} as the
+first thing inside the <form>. The errors are still shown under each field too.
+{% endcomment %}
+{% if form.errors %}
+  <div class="alert alert--error" role="alert">
+    <p class="mb-0"><strong>{% if form.errors|length == 1 %}One answer needs fixing:{% else %}{{ form.errors|length }} answers need fixing:{% endif %}</strong></p>
+    <ul class="alert__list">
+      {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+      {% for field in form.visible_fields %}{% for error in field.errors %}
+        <li><a href="#{% if field.use_fieldset %}{{ field.auto_id }}_0{% else %}{{ field.id_for_label }}{% endif %}">{{ field.label }}</a>: {{ error }}</li>
+      {% endfor %}{% endfor %}
+    </ul>
+  </div>
+{% endif %}

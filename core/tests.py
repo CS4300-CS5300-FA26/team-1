@@ -58,7 +58,7 @@ class HomePageTests(TestCase):
     def test_home_page_renders(self):
         response = self.client.get('/')
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, '<h1>FitPro</h1>')
+        self.assertContains(response, 'Train smarter. Eat better.')
 
 
 # User story D-1: pages that need a login (plans and history are private to each user)
@@ -75,7 +75,8 @@ class OnboardingAndProfileAccessTests(TestCase):
 
     def test_onboarding_available_when_logged_in(self):
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(reverse('onboarding')).status_code, 200)
+        # The entry sends the user on to the first question.
+        self.assertEqual(self.client.get(reverse('onboarding'), follow=True).status_code, 200)
 
     def test_profile_page_requires_login(self):
         response = self.client.get(reverse('user_profile'))

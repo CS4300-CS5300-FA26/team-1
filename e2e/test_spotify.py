@@ -191,5 +191,5 @@ class SpotifyBrowserTests(StaticLiveServerTestCase):
         self.page.get_by_label('New password:', exact=True).fill(PASSWORD)
         self.page.get_by_label('New password confirmation').fill(PASSWORD)
         self.page.get_by_role('button', name='Set password and continue').click()
-        self.page.wait_for_url('**/onboarding/')
+        self.page.wait_for_url('**/onboarding/goal/')
         self.assertTrue(SpotifyAccount.objects.get(spotify_id=self.spotify.user_id).user.check_password(PASSWORD))
