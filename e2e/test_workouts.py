@@ -5,6 +5,7 @@ synced into the test database after migrations (workouts/apps.py). Nothing calls
 """
 
 import os
+import re
 from decimal import Decimal
 from unittest import skipUnless
 
@@ -188,6 +189,21 @@ class WorkoutLoggerBrowserTests(StaticLiveServerTestCase):
         self.page.locator('h1').click()
         expect(hint).to_be_hidden()
         self.assertTrue(self.page.evaluate('() => !!(window.AudioContext || window.webkitAudioContext)'))
+
+    def test_a_set_error_is_read_with_its_field(self):
+        # Regression (PR #72 review): the error line was announced, but not linked to the field it was about.
+        self.start_push_day()
+        reps = self.first_exercise().get_by_label('Set 1 reps')
+        reps.fill('600')
+        reps.blur()
+        expect(reps).to_have_attribute('aria-invalid', 'true')
+        expect(reps).to_have_accessible_description(re.compile(r'Set 1: .*500'))
+        expect(reps).to_be_focused()
+
+        reps.fill('10')
+        reps.blur()
+        expect(reps).not_to_have_attribute('aria-invalid', 'true')
+        expect(reps).to_have_accessible_description('')
 
     def test_ticking_a_set_saves_it_and_starts_the_rest_timer(self):
         session = self.start_push_day()

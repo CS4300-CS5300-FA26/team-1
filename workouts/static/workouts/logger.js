@@ -36,13 +36,28 @@
     return box ? box.closest('[data-set-row]') : null;
   }
 
+  // Add or remove one id in a field's aria-describedby, keeping any others it has.
+  function describedBy(field, id, on) {
+    var ids = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (value) {
+      return value && value !== id;
+    });
+    if (on) ids.push(id);
+    if (ids.length) field.setAttribute('aria-describedby', ids.join(' '));
+    else field.removeAttribute('aria-describedby');
+  }
+
+  // The exercise's error line, linked to the invalid field so it's read with that field (PR #72 review).
   function showError(entry, text, field) {
     var error = entry.querySelector('[data-set-error]');
     if (!error) return;
     error.textContent = text || '';
     error.hidden = !text;
+    entry.querySelectorAll('[aria-describedby~="' + error.id + '"]').forEach(function (linked) {
+      describedBy(linked, error.id, false);
+    });
     if (field) {
       field.setAttribute('aria-invalid', 'true');
+      describedBy(field, error.id, true);
       field.focus();
     }
   }

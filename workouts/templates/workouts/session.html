@@ -104,7 +104,7 @@
             </tbody>
           </table>
         </div>
-        <p class="form-error" role="alert" data-set-error hidden></p>
+        <p class="form-error" role="alert" id="set-error-{{ entry.pk }}" data-set-error hidden></p>
         <div class="exercise-block__foot">
           <form method="post" action="{% url 'workout_add_set' entry.pk %}">
             {% csrf_token %}
