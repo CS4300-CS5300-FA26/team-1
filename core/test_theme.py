@@ -34,6 +34,8 @@ TOKEN_PAIRS = [
     ('--color-on-primary', '--color-primary', TEXT),
     ('--color-accent', '--color-surface', TEXT),
     ('--color-accent', '--color-accent-bg', TEXT),
+    ('--color-accent', '--color-surface-raised', TEXT),
+    ('--color-success', '--color-surface', TEXT),
     ('--color-danger', '--color-surface', TEXT),
     ('--color-danger', '--color-danger-bg', TEXT),
     ('--color-success', '--color-success-bg', TEXT),

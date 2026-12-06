@@ -2157,6 +2157,532 @@ input[type="radio"] {
   border-radius: var(--radius-pill);
 }
 
+/* Workouts (workouts/templates/workouts). Mobile first: the logger is one column of exercise cards with a set table in
+   each, and the Finish button sticks to the bottom of the screen. */
+.page-intro { max-width: 40rem; }
+.page-intro h1 { font-size: clamp(1.9rem, 5vw, 2.5rem); }
+
+/* Key numbers as small pills (workout length, sets, volume). */
+.stat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+}
+
+.stat-chips > div {
+  display: grid;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.stat-chips dt { color: var(--color-text-muted); font-size: var(--text-xs); font-weight: 650; }
+.stat-chips dd { margin: 0; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* A dot before "In progress" (the words say the state; the dot only reinforces it). */
+.live-dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: var(--space-2);
+  vertical-align: 0.05em;
+  background: var(--color-danger);
+  border-radius: 50%;
+}
+
+.exercise-block { padding: var(--space-5); }
+
+.exercise-block__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.exercise-block__title { margin: 0; font-size: var(--text-lg); }
+
+.exercise-block__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.exercise-block__foot form { margin: 0; }
+
+@media (max-width: 30rem) {
+  .exercise-block { padding: var(--space-4) var(--space-3); }
+}
+
+/* Set table: Set | Previous | lb | Reps | Done. Inputs are compact but still 44px tall. */
+.set-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.set-table th,
+.set-table td {
+  padding: var(--space-1) var(--space-1);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.set-table thead th {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.set-table input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 3.5rem;
+  max-width: 6.5rem;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  font: inherit;
+  font-weight: 650;
+  text-align: center;
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.set-table input[aria-invalid="true"] { border: 2px solid var(--color-danger); }
+
+.set-row td:first-of-type,
+.set-row th { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.set-row > :last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.set-row__number { width: 2.5rem; font-weight: 800; }
+.set-row__previous { color: var(--color-text-muted); font-size: var(--text-sm); white-space: nowrap; }
+.set-row[aria-busy="true"] { opacity: 0.7; }
+
+/* A done set: tinted row and a filled tick. The tick box itself is the state; the tint reinforces it. */
+.set-row--done > * { background: var(--color-success-bg); }
+.set-row--done input:not([type="checkbox"]) { background: var(--color-surface); }
+
+.set-check {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  cursor: pointer;
+}
+
+.set-check > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.set-check__box {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  color: transparent;
+  background: var(--color-surface);
+  border: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.set-check__box::after {
+  content: "\2713" / "";
+  font-size: 1.25rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.set-check > input:checked + .set-check__box {
+  color: var(--color-on-brand);
+  background: var(--gradient-accent);
+  border-color: transparent;
+}
+
+.set-check > input:focus-visible + .set-check__box {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 30rem) {
+  .set-row__previous { font-size: var(--text-xs); }
+  .set-table input:not([type="checkbox"]) { min-width: 3rem; }
+}
+
+/* A finished workout's sets as a compact numbered list. */
+.set-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: set;
+}
+
+.set-summary > li {
+  counter-increment: set;
+  padding: var(--space-1) var(--space-3);
+  font-variant-numeric: tabular-nums;
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-pill);
+}
+
+.set-summary > li::before {
+  content: counter(set) ". ";
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+.rest-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 650;
+}
+
+.rest-picker select {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+/* Cancel and Finish stay at the bottom of the screen while logging. */
+.logger__bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface-glass);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-raised);
+}
+
+.logger__bar form { margin: 0; }
+.logger__finish { flex: 1; }
+/* "A set didn't save" sits across the top of the bar, where it stays on screen next to Finish. */
+.logger__warning { flex-basis: 100%; margin: 0; }
+
+/* Rest timer: a bar fixed to the bottom of the screen, above the Finish bar, with a countdown ring. */
+.rest-timer {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--space-8) + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  width: min(calc(100% - 2 * var(--space-3)), 30rem);
+  transform: translateX(-50%);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 2px solid var(--color-primary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-raised);
+}
+
+.rest-timer__inner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+}
+
+.rest-timer__ring { width: 3.5rem; height: 3.5rem; transform: rotate(-90deg); }
+.rest-timer__track { fill: none; stroke: var(--color-meter-track); stroke-width: 5; }
+
+.rest-timer__progress {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+}
+
+.rest-timer__text p { margin: 0; }
+.rest-timer__label { color: var(--color-text-muted); font-size: var(--text-sm); font-weight: 650; }
+.rest-timer__hint { color: var(--color-text-muted); font-size: var(--text-sm); }
+.rest-timer__time { font-size: var(--text-2xl); font-weight: 850; font-variant-numeric: tabular-nums; line-height: 1.1; }
+
+.rest-timer__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.rest-timer__actions > .btn { flex: 1; }
+
+/* When rest is over the border turns green and the time reads "Go!" (words and colour together). */
+.rest-timer--done { border-color: var(--color-success); }
+.rest-timer--done .rest-timer__progress { stroke: var(--color-success); }
+
+/* Native <dialog> (confirmations). */
+.dialog {
+  width: min(calc(100% - 2 * var(--space-4)), 28rem);
+  padding: var(--space-6);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-raised);
+}
+
+.dialog::backdrop { background: rgb(11 14 23 / 0.6); }
+.dialog__title { font-size: var(--text-xl); }
+
+/* Workouts hub. */
+.resume-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  border: 2px solid var(--color-primary);
+}
+
+.resume-card__body { flex: 1 1 14rem; }
+
+.start-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3);
+}
+
+.start-option {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-5);
+  background: var(--color-surface-raised);
+  border-radius: var(--radius);
+}
+
+.start-option__title { font-size: var(--text-xl); font-weight: 800; }
+.start-option > .btn { margin-top: var(--space-2); justify-self: start; }
+
+/* The featured option sits on the brand gradient with white text (>= 5.7:1 at every stop). */
+.start-option--featured {
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
+  box-shadow: var(--shadow-glow);
+}
+
+.start-option--featured .eyebrow { color: var(--color-on-brand); }
+.start-option--featured :focus-visible { outline-color: var(--color-on-brand); }
+
+.template-card { display: grid; gap: var(--space-2); align-content: start; max-width: none; margin: 0; padding: var(--space-5); }
+.template-card p { margin: 0; }
+.template-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.template-card__title { margin: 0; font-size: var(--text-lg); }
+.template-card__action { margin-top: auto; padding-top: var(--space-2); }
+
+.session-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: none;
+  padding: var(--space-4);
+}
+
+.session-card__date {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 3.5rem;
+  height: 3.5rem;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
+  border-radius: var(--radius-sm);
+  line-height: 1.1;
+}
+
+.session-card__day { font-size: var(--text-xl); font-weight: 850; }
+.session-card__body { display: grid; min-width: 0; }
+.session-card__title { font-weight: 750; text-decoration: underline; text-underline-offset: 0.2em; }
+.session-card__meta { color: var(--color-text-muted); font-size: var(--text-sm); }
+
+/* Exercise library and picker. */
+.search-bar { display: flex; gap: var(--space-2); }
+.search-bar .form-input { flex: 1; }
+
+.filter-chips {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 0 var(--space-1);
+  overflow-x: auto;
+  list-style: none;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0 var(--space-4);
+  white-space: nowrap;
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+}
+
+.filter-chip:hover { color: var(--color-text); background: var(--color-surface-raised); }
+
+/* The chosen filter is filled and bold, not only a different colour. */
+.filter-chip[aria-current="true"] {
+  color: var(--color-on-brand);
+  font-weight: 800;
+  background: var(--gradient-brand);
+  border-color: transparent;
+}
+
+.picker-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.picker-list form { margin: 0; }
+
+.picker-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-3);
+  width: 100%;
+  min-height: 3.5rem;
+  padding: var(--space-3) var(--space-4);
+  font: inherit;
+  text-align: left;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+button.picker-item:hover { background: var(--color-surface-raised); border-color: var(--color-border-strong); }
+.picker-item--static { cursor: default; }
+.picker-item__name { font-weight: 700; }
+.picker-item__meta { grid-column: 1; color: var(--color-text-muted); font-size: var(--text-sm); }
+.picker-item__actions { grid-column: 2; grid-row: 1 / span 2; }
+
+.picker-item__add {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  font-size: var(--text-xl);
+  font-weight: 800;
+  color: var(--color-on-brand);
+  background: var(--gradient-brand);
+  border-radius: 50%;
+}
+
+/* Template editor. */
+.template-items {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: item;
+}
+
+.template-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-sm);
+}
+
+.template-item form { margin: 0; }
+.template-item__name { display: grid; flex: 1 1 12rem; }
+.template-item__target { font-weight: 750; font-variant-numeric: tabular-nums; }
+
+.template-item__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.template-item__form .form-field { gap: 0; font-size: var(--text-sm); }
+.template-item__form input { width: 5rem; }
+
+.add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.add-row .form-field { flex: 1 1 16rem; }
+
+/* "Level up": a progression suggestion under an exercise in the weekly plan (story D-9). Words say it; the badge
+   reinforces it. */
+.level-up {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.level-up__badge {
+  display: inline-block;
+  margin-right: var(--space-1);
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-on-brand);
+  background: var(--gradient-accent);
+  border-radius: var(--radius-pill);
+}
+
 /* 5. Utilities ----------------------------------------------------------------------------- */
 
 .text-muted { color: var(--color-text-muted); }
@@ -2225,6 +2751,15 @@ input[type="radio"] {
 
   .progress::-webkit-progress-value { transition: width var(--duration-slow) var(--ease-out); }
 
+  .rest-timer__progress { transition: stroke-dashoffset 250ms linear, stroke var(--duration) ease; }
+  .rest-timer:not([hidden]) { animation: slide-up var(--duration) var(--ease-out) backwards; }
+  .set-check__box { transition: background-color var(--duration-fast) ease, transform var(--duration) var(--ease-spring); }
+  .set-check > input:checked + .set-check__box { animation: pop var(--duration) var(--ease-spring); }
+  .set-row > * { transition: background-color var(--duration) ease; }
+  .picker-item,
+  .filter-chip { transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease; }
+  .dialog[open] { animation: rise var(--duration) var(--ease-out) backwards; }
+
   /* Entrance: cards, heroes and messages rise into place once, when the page loads. */
   .card,
   .hero,
@@ -2274,6 +2809,17 @@ input[type="radio"] {
   to { opacity: 1; transform: none; }
 }
 
+@keyframes slide-up {
+  from { opacity: 0; transform: translate(-50%, 16px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@keyframes pop {
+  0% { transform: scale(0.85); }
+  60% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
 /* Named for the Spotify connection pill; e2e/test_spotify.py checks the name, so keep it. */
 @keyframes connection-pulse {
   0%, 100% { opacity: 1; }
@@ -2308,7 +2854,14 @@ input[type="radio"] {
   .choice-card,
   .form-field label:has(> input[type="checkbox"]),
   .form-field label:has(> input[type="radio"]),
-  .switch__track { border: 1px solid CanvasText; }
+  .switch__track,
+  .set-check__box,
+  .filter-chip,
+  .picker-item,
+  .rest-timer { border: 1px solid CanvasText; }
+
+  .set-check > input:checked + .set-check__box,
+  .filter-chip[aria-current="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 
   .btn--primary,
   .btn--accent,

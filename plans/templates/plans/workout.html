@@ -39,6 +39,20 @@
           <button type="submit" class="btn btn--primary">Start today's workout</button>
         </form>
       {% endif %}
+      <section class="toolbar mt-4" aria-labelledby="log-heading">
+        <div>
+          <h2 class="h4 mb-0" id="log-heading">Log your sets</h2>
+          <p class="text-sm text-muted mb-0">Record weights and reps as you go, with a rest timer between sets.</p>
+        </div>
+        {% if active_session %}
+          <a class="btn btn--accent" href="{% url 'workout_session' active_session.pk %}">Resume logging</a>
+        {% else %}
+          <form method="post" action="{% url 'workout_start_today' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn--accent">Log this workout</button>
+          </form>
+        {% endif %}
+      </section>
       <div class="table-scroll mt-4">
         <table class="data-table" aria-label="Today's exercises">
           <thead>
@@ -46,7 +60,10 @@
           </thead>
           <tbody>
             {% for exercise in day.exercises %}
-              <tr><td>{{ exercise.name }}</td><td class="data-table__num">{{ exercise.sets }}</td><td class="data-table__num">{{ exercise.reps }}</td></tr>
+              <tr>
+                <td>{{ exercise.name }}{% if exercise.progress %}<span class="level-up"><span class="level-up__badge">Level up</span> {{ exercise.progress }}</span>{% endif %}</td>
+                <td class="data-table__num">{{ exercise.sets }}</td><td class="data-table__num">{{ exercise.reps }}</td>
+              </tr>
             {% endfor %}
           </tbody>
         </table>
@@ -56,6 +73,7 @@
     {% endif %}
     <div class="cluster mt-5">
       <a class="btn btn--secondary" href="{% url 'this_week' %}">This Week</a>
+      <a class="btn btn--secondary" href="{% url 'workouts' %}">Workouts</a>
       <a class="btn btn--secondary" href="{% url 'dashboard' %}">Dashboard</a>
     </div>
   </div>

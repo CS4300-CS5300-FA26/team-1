@@ -1,0 +1,25 @@
+{% extends "core/base.html" %}
+{% block title %}Workout history{% if page.number > 1 %} (page {{ page.number }}){% endif %} | FitPro{% endblock %}
+{% block body %}
+<div class="container stack">
+  <p class="eyebrow mb-0"><a href="{% url 'workouts' %}">Workouts</a> / History</p>
+  <h1>Workout history</h1>
+  {% if rows %}
+    <ul class="session-list">
+      {% for session, summary in rows %}{% include "workouts/_session_card.html" %}{% endfor %}
+    </ul>
+    {% if page.has_other_pages %}
+      <nav class="cluster cluster--between" aria-label="History pages">
+        {% if page.has_previous %}<a class="btn btn--secondary" href="?page={{ page.previous_page_number }}">Newer</a>{% else %}<span></span>{% endif %}
+        <span class="text-muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="btn btn--secondary" href="?page={{ page.next_page_number }}">Older</a>{% else %}<span></span>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <div class="empty-state">
+      <p>No workouts logged yet. Your finished workouts will be listed here.</p>
+      <a class="btn btn--primary" href="{% url 'workouts' %}">Start a workout</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

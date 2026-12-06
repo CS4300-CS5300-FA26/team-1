@@ -39,4 +39,5 @@ urlpatterns = [
     path('plans/', include('plans.urls')),
     path('', include('nutrition.urls')),
     path('', include('grocery.urls')),
+    path('workouts/', include('workouts.urls')),
 ]

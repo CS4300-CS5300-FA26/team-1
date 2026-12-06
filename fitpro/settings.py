@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     'nutrition',
     'grocery',
     'spotify',
+    'workouts',
 ]
 
 # behave-django runs the Gherkin scenarios in features/ (`manage.py behave`). It is a dev
@@ -200,6 +201,9 @@ AUTH_THROTTLE = {
     'meal_plan': (10, 60 * 60),
     'email_recipient': (5, 60 * 60),  # account emails per address per hour; the free plan sends 100 a day (ADR-017)
     'email_request': (20, 60 * 60),  # "forgot password" and "resend confirmation" requests per IP per hour (ADR-018)
+    # Workouts started per user per hour; cancelled ones count too, so a script can't fill the history (ADR-021).
+    # Kept to an hour like the other windows: counters are pruned after the longest window.
+    'workout_start': (10, 60 * 60),
 }
 
 # Meal planner runs allowed at the same time (ADR-016), shared by every pod through the database. The hourly limit

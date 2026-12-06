@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% block title %}{{ title }} | Workouts | FitPro{% endblock %}
+{% block main_class %}page page--centered{% endblock %}
+{% block body %}
+  <div class="card card--narrow">
+    <h1 class="card__title">{{ title }}</h1>
+    <p>{{ message }}</p>
+    <form method="post" action="{{ action }}" class="cluster">
+      {% csrf_token %}
+      <input type="hidden" name="confirmed" value="yes">
+      <a class="btn btn--secondary" href="{{ cancel_url }}">Go back</a>
+      <button type="submit" class="btn btn--danger">{{ confirm_label }}</button>
+    </form>
+  </div>
+{% endblock %}

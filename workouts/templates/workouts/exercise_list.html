@@ -1,0 +1,37 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Exercise library | FitPro{% endblock %}
+{% block extra_head %}<script src="{% static 'workouts/confirm.js' %}" defer></script>{% endblock %}
+{% block body %}
+<div class="container stack">
+  <p class="eyebrow mb-0"><a href="{% url 'workouts' %}">Workouts</a> / Exercises</p>
+  <div class="cluster cluster--between">
+    <h1 class="mb-0">Exercise library</h1>
+    <a class="btn btn--primary btn--sm" href="{% url 'exercise_create' %}">+ New exercise</a>
+  </div>
+  <p class="text-muted">The built-in exercises plus {{ my_count }} of your own. Exercises you create can be used in any workout or template, and only you can see them.</p>
+  {% include "workouts/_catalog_filters.html" %}
+  {% if exercises %}
+    <ul class="picker-list">
+      {% for exercise in exercises %}
+        <li class="picker-item picker-item--static">
+          <span class="picker-item__name">{{ exercise.name }}{% if exercise.owner_id %} <span class="badge">Yours</span>{% endif %}</span>
+          <span class="picker-item__meta">{{ exercise.get_category_display }} · {{ exercise.get_equipment_display }} · {{ exercise.get_tracking_display }}</span>
+          {% if exercise.owner_id %}
+            <span class="cluster picker-item__actions">
+              <a class="btn btn--ghost btn--sm" href="{% url 'exercise_edit' exercise.pk %}">Edit<span class="visually-hidden"> {{ exercise.name }}</span></a>
+              <form method="post" action="{% url 'exercise_delete' exercise.pk %}" data-confirm="Delete {{ exercise.name }}? It will also be removed from your templates." data-confirm-label="Delete exercise">
+                {% csrf_token %}
+                <button type="submit" class="btn btn--ghost btn--sm">Delete<span class="visually-hidden"> {{ exercise.name }}</span></button>
+              </form>
+            </span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="empty-state"><p>No exercises match{% if query %} “{{ query }}”{% endif %}.</p></div>
+  {% endif %}
+</div>
+{% include "workouts/_confirm_dialog.html" %}
+{% endblock %}

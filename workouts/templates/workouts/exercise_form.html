@@ -1,0 +1,18 @@
+{% extends "core/base.html" %}
+{% block title %}{% if exercise %}Edit {{ exercise.name }}{% else %}New exercise{% endif %} | FitPro{% endblock %}
+{% block body %}
+<div class="card">
+  <p class="eyebrow"><a href="{% url 'exercise_list' %}">Exercises</a> / {% if exercise %}Edit{% else %}New{% endif %}</p>
+  <h1 class="card__title">{% if exercise %}Edit {{ exercise.name }}{% else %}Create an exercise{% endif %}</h1>
+  <p class="card__subtitle">{% if session %}It will be added to {{ session.name }} as soon as you save it.{% else %}Only you can see exercises you create.{% endif %}</p>
+  <form method="post" class="form" novalidate>
+    {% csrf_token %}
+    {% if session %}<input type="hidden" name="session" value="{{ session.pk }}">{% endif %}
+    {% include "core/_form_fields.html" %}
+    <div class="cluster cluster--end">
+      <a class="btn btn--secondary" href="{% if session %}{% url 'workout_add_exercise' session.pk %}{% else %}{% url 'exercise_list' %}{% endif %}">Cancel</a>
+      <button type="submit" class="btn btn--primary">{% if exercise %}Save{% elif session %}Create and add{% else %}Create exercise{% endif %}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

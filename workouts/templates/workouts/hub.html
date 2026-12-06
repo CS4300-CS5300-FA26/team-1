@@ -1,0 +1,77 @@
+{% extends "core/base.html" %}
+{% load workouts %}
+{% block title %}Workouts | FitPro{% endblock %}
+{% block body %}
+<div class="container stack--lg">
+  <div class="page-intro">
+    <p class="eyebrow">Train</p>
+    <h1>Workouts</h1>
+    <p class="text-muted">Log your sets as you go. Every exercise starts with the weights and reps you used last time.</p>
+  </div>
+
+  {% if active %}
+    <section class="card card--wide resume-card" aria-labelledby="active-heading">
+      <span class="icon-badge icon-badge--warm" aria-hidden="true">⏱️</span>
+      <div class="resume-card__body">
+        <h2 id="active-heading" class="h3 mb-0">Workout in progress: {{ active.name }}</h2>
+        <p class="text-muted mb-0">Started {{ active.started_at|time:"g:i A" }} · {{ active.duration|duration }} so far</p>
+      </div>
+      <a class="btn btn--primary" href="{% url 'workout_session' active.pk %}">Resume</a>
+    </section>
+  {% else %}
+    <section class="card card--wide stack" aria-labelledby="start-heading">
+      <h2 id="start-heading">Start a workout</h2>
+      <div class="start-options">
+        {% if today %}
+          <form method="post" action="{% url 'workout_start_today' %}" class="start-option start-option--featured">
+            {% csrf_token %}
+            <span class="eyebrow">Today's plan</span>
+            <span class="start-option__title">{{ today.name }}</span>
+            <span class="text-sm">{{ today.exercises|length }} exercise{{ today.exercises|length|pluralize }} from your weekly plan</span>
+            <button type="submit" class="btn btn--inverse">Start today's workout</button>
+          </form>
+        {% endif %}
+        <form method="post" action="{% url 'workout_start' %}" class="start-option">
+          {% csrf_token %}
+          <span class="eyebrow">Freestyle</span>
+          <span class="start-option__title">Empty workout</span>
+          <span class="text-sm text-muted">Add exercises as you go.</span>
+          <button type="submit" class="btn btn--secondary">Start empty workout</button>
+        </form>
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="stack" aria-labelledby="templates-heading">
+    <div class="cluster cluster--between">
+      <h2 id="templates-heading" class="mb-0">Templates</h2>
+      <div class="cluster">
+        <a class="btn btn--ghost btn--sm" href="{% url 'workout_templates' %}">All templates</a>
+        <a class="btn btn--secondary btn--sm" href="{% url 'workout_template_create' %}">+ New template</a>
+      </div>
+    </div>
+    <ul class="grid-auto stagger">
+      {% for template in my_templates %}{% include "workouts/_template_card.html" %}{% endfor %}
+      {% for template in example_templates %}{% include "workouts/_template_card.html" %}{% endfor %}
+    </ul>
+  </section>
+
+  <section class="stack" aria-labelledby="recent-heading">
+    <div class="cluster cluster--between">
+      <h2 id="recent-heading" class="mb-0">Recent workouts</h2>
+      {% if recent %}<a class="btn btn--ghost btn--sm" href="{% url 'workout_history' %}">See all history</a>{% endif %}
+    </div>
+    {% if recent %}
+      <ul class="session-list">
+        {% for session, summary in recent %}{% include "workouts/_session_card.html" %}{% endfor %}
+      </ul>
+    {% else %}
+      <div class="empty-state">
+        <p>Your finished workouts will show up here. Start one above to log your first.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <p><a href="{% url 'exercise_list' %}">Browse the exercise library</a> or add your own exercises.</p>
+</div>
+{% endblock %}

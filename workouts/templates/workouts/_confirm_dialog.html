@@ -1,0 +1,12 @@
+{% comment %}
+"Are you sure?" dialog for forms marked data-confirm (confirm.js). Without JavaScript the form posts without
+confirmed=yes and the server shows workouts/confirm.html instead, so the question is always asked.
+{% endcomment %}
+<dialog class="dialog" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message" data-confirm-dialog>
+  <h2 class="dialog__title" id="confirm-dialog-title">Are you sure?</h2>
+  <p id="confirm-dialog-message" data-confirm-message></p>
+  <div class="cluster cluster--end">
+    <button type="button" class="btn btn--secondary" data-confirm-cancel>Go back</button>
+    <button type="button" class="btn btn--danger" data-confirm-accept>Yes</button>
+  </div>
+</dialog>
