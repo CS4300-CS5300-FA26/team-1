@@ -62,6 +62,18 @@
     return promise;
   }
 
+  // Sets whose latest save failed, by form id. Finish asks before leaving those changes behind (PR #72 review).
+  var failedSaves = {};
+
+  function noteSaveResult(form, ok) {
+    if (ok) delete failedSaves[form.id];
+    else failedSaves[form.id] = true;
+    if (!Object.keys(failedSaves).length) {
+      var warning = document.querySelector('[data-save-warning]');
+      if (warning) { warning.textContent = ''; warning.hidden = true; }
+    }
+  }
+
   // Saves of the same set go one after another. Typing a weight and then ticking the set sends two saves; if they ran
   // side by side the server could apply the older one (not done) last.
   var lastSaveFor = {};
@@ -98,26 +110,35 @@
           var field = name ? document.querySelector('[form="' + form.id + '"][name$="-' + name + '"]') : null;
           var number = row ? row.querySelector('th').textContent.trim() : '';
           showError(entry, 'Set ' + number + ': ' + (name ? errors[name][0] : 'Could not save.'), field);
+          noteSaveResult(form, false);
           if (onDone) onDone(false, result.data);
           return;
         }
         showError(entry, '');
+        noteSaveResult(form, true);
         if (onDone) onDone(true, result.data);
       })
       .catch(function () {
         if (row) row.removeAttribute('aria-busy');
         showError(entry, 'Could not save. Check your connection and try again.');
+        noteSaveResult(form, false);
         if (onDone) onDone(false, {});
       }));
   }
 
   // Hold Finish, Add set, Add exercise and the other plain forms until every pending set save has settled, then send
   // them as the user asked. Forms that ask first (data-confirm: cancel, delete, remove) are left to confirm.js.
+  //
+  // Finish also stops once if a set didn't save: finishing drops sets that aren't done, so the change would be lost.
+  // The warning says which; tapping Finish again (with the same sets still failing) is the user saying "finish anyway".
   function holdSubmitsWhileSaving() {
     document.querySelectorAll('[data-logger] form:not([data-set-form]):not([data-rest-form]):not([data-confirm])')
       .forEach(function (form) {
         form.addEventListener('submit', function (event) {
-          if (!pendingSaves.size) return;
+          if (!pendingSaves.size) {
+            if (form.hasAttribute('data-finish')) warnAboutFailedSaves(form, event);
+            return;
+          }
           event.preventDefault();
           var submitter = event.submitter;
           if (submitter) submitter.setAttribute('aria-disabled', 'true');
@@ -129,6 +150,18 @@
           });
         });
       });
+  }
+
+  function warnAboutFailedSaves(form, event) {
+    var failed = Object.keys(failedSaves).sort();
+    var warning = document.querySelector('[data-save-warning]');
+    if (!failed.length || !warning || form.getAttribute('data-acknowledged') === failed.join()) return;
+    event.preventDefault();
+    form.setAttribute('data-acknowledged', failed.join());
+    var count = failed.length === 1 ? '1 set' : failed.length + ' sets';
+    warning.textContent = count + ' didn’t save (see the messages above). Fix and try again, or tap Finish workout ' +
+      'again to finish without ' + (failed.length === 1 ? 'that change.' : 'those changes.');
+    warning.hidden = false;
   }
 
   function setUpSets() {

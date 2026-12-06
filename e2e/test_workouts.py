@@ -107,6 +107,56 @@ class WorkoutLoggerBrowserTests(StaticLiveServerTestCase):
         saved = ExerciseSet.objects.get(entry__session=session)
         self.assertEqual((saved.weight, saved.reps, saved.completed), (Decimal('135'), 8, True))
 
+    def tick_first_set_at(self, weight):
+        block = self.first_exercise()
+        block.get_by_label('Set 1 weight (lb)').fill(weight)
+        block.get_by_label('Set 1 done').check()
+        expect(self.page.locator('[data-sets-done]')).to_have_text('1')
+        return block
+
+    def change_weight_while_offline(self, block, weight):
+        self.page.route('**/workouts/sets/*/', lambda route: route.abort())
+        block.get_by_label('Set 1 weight (lb)').fill(weight)
+        block.get_by_label('Set 1 weight (lb)').blur()
+        expect(block.get_by_text('Could not save. Check your connection and try again.')).to_be_visible()
+
+    def test_finish_stops_once_when_a_set_did_not_save(self):
+        # Regression (PR #72 review): Finish went ahead after a failed save, so the change was silently lost.
+        session = self.start_push_day()
+        block = self.tick_first_set_at('135')
+        self.change_weight_while_offline(block, '145')
+
+        finish = self.page.get_by_role('button', name='Finish workout')
+        finish.click()
+        warning = self.page.locator('[data-save-warning]')
+        expect(warning).to_have_text(
+            '1 set didn’t save (see the messages above). Fix and try again, or tap Finish workout again to finish '
+            'without that change.'
+        )
+        session.refresh_from_db()
+        self.assertTrue(session.is_active)
+
+        # Tapping Finish again is the user choosing to finish without the change.
+        finish.click()
+        expect(self.page.get_by_text('Workout saved: 1 exercise, 1 set.')).to_be_visible()
+        saved = ExerciseSet.objects.get(entry__session=session)
+        self.assertEqual(saved.weight, Decimal('135'))
+
+    def test_a_retried_save_clears_the_finish_warning(self):
+        session = self.start_push_day()
+        block = self.tick_first_set_at('135')
+        self.change_weight_while_offline(block, '145')
+
+        self.page.unroute('**/workouts/sets/*/')
+        block.get_by_label('Set 1 weight (lb)').fill('150')
+        block.get_by_label('Set 1 weight (lb)').blur()
+        expect(block.get_by_text('Could not save. Check your connection and try again.')).to_be_hidden()
+
+        self.page.get_by_role('button', name='Finish workout').click()
+        expect(self.page.get_by_text('Workout saved: 1 exercise, 1 set.')).to_be_visible()
+        saved = ExerciseSet.objects.get(entry__session=session)
+        self.assertEqual(saved.weight, Decimal('150'))
+
     def test_ticking_a_set_saves_it_and_starts_the_rest_timer(self):
         session = self.start_push_day()
         block = self.first_exercise()

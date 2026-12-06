@@ -153,12 +153,13 @@
 
   {% if session.is_active %}
     <div class="logger__bar">
+      <p class="form-error logger__warning" role="alert" data-save-warning hidden></p>
       <form method="post" action="{% url 'workout_cancel' session.pk %}"
             data-confirm="Cancel this workout? Everything you logged in it will be discarded. This can't be undone." data-confirm-label="Discard workout">
         {% csrf_token %}
         <button type="submit" class="btn btn--danger">Cancel workout</button>
       </form>
-      <form method="post" action="{% url 'workout_finish' session.pk %}" class="logger__finish">
+      <form method="post" action="{% url 'workout_finish' session.pk %}" class="logger__finish" data-finish>
         {% csrf_token %}
         <button type="submit" class="btn btn--primary btn--lg btn--block">Finish workout</button>
       </form>
