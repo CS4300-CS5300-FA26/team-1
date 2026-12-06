@@ -52,11 +52,33 @@
     if (counter) counter.textContent = String(document.querySelectorAll('[data-set-done]:checked').length);
   }
 
+  // Saves still on their way to the server. Finish (and any other form on the page) waits for them, so a set ticked
+  // just before tapping Finish is saved first instead of being dropped as not done (PR #72 review).
+  var pendingSaves = new Set();
+
+  function track(promise) {
+    pendingSaves.add(promise);
+    promise.then(function () { pendingSaves.delete(promise); });
+    return promise;
+  }
+
+  // Saves of the same set go one after another. Typing a weight and then ticking the set sends two saves; if they ran
+  // side by side the server could apply the older one (not done) last.
+  var lastSaveFor = {};
+
   function save(form, onDone) {
+    var previous = lastSaveFor[form.id] || Promise.resolve();
+    var next = track(previous.then(function () { return send(form, onDone); }));
+    lastSaveFor[form.id] = next;
+    return next;
+  }
+
+  function send(form, onDone) {
     var entry = form.closest('[data-entry]');
     var row = rowFor(form);
     if (row) row.setAttribute('aria-busy', 'true');
-    fetch(form.action, {
+    // FormData is read when the save is sent, so a queued save carries the set as it is by then.
+    return (fetch(form.action, {
       method: 'POST',
       body: new FormData(form),
       headers: { Accept: 'application/json' },
@@ -86,6 +108,26 @@
         if (row) row.removeAttribute('aria-busy');
         showError(entry, 'Could not save. Check your connection and try again.');
         if (onDone) onDone(false, {});
+      }));
+  }
+
+  // Hold Finish, Add set, Add exercise and the other plain forms until every pending set save has settled, then send
+  // them as the user asked. Forms that ask first (data-confirm: cancel, delete, remove) are left to confirm.js.
+  function holdSubmitsWhileSaving() {
+    document.querySelectorAll('[data-logger] form:not([data-set-form]):not([data-rest-form]):not([data-confirm])')
+      .forEach(function (form) {
+        form.addEventListener('submit', function (event) {
+          if (!pendingSaves.size) return;
+          event.preventDefault();
+          var submitter = event.submitter;
+          if (submitter) submitter.setAttribute('aria-disabled', 'true');
+          Promise.all(Array.from(pendingSaves)).then(function () {
+            if (submitter) submitter.removeAttribute('aria-disabled');
+            // requestSubmit runs this handler again; with nothing pending it lets the submission through.
+            if (form.requestSubmit) form.requestSubmit(submitter || undefined);
+            else form.submit();
+          });
+        });
       });
   }
 
@@ -306,6 +348,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     if (!document.querySelector('[data-logger]')) return;
     setUpSets();
+    holdSubmitsWhileSaving();
     setUpSettings();
     if (document.querySelector('[data-logger][data-live]')) Timer.init();
   });

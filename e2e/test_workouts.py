@@ -1,0 +1,125 @@
+"""End-to-end tests for the workout logger (story D-9) in a real browser (Playwright + Chromium), at phone width.
+
+Skipped unless E2E=1 (see e2e/test_meal_plan.py for how to run them). The exercise catalog and example templates are
+synced into the test database after migrations (workouts/apps.py). Nothing calls the network.
+"""
+
+import os
+from decimal import Decimal
+from unittest import skipUnless
+
+from django.contrib.auth import get_user_model
+from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.test import tag
+from playwright.sync_api import Browser, Playwright, Route, expect, sync_playwright
+
+from core.models import UserProfile
+from workouts.models import ExerciseSet, WorkoutSession
+
+User = get_user_model()
+PASSWORD = 'Tr4ining-Plan-2026!'
+
+
+@tag('e2e')
+@skipUnless(os.environ.get('E2E') == '1', 'Set E2E=1 to run browser tests.')
+class WorkoutLoggerBrowserTests(StaticLiveServerTestCase):
+    playwright: Playwright
+    browser: Browser
+
+    @classmethod
+    def setUpClass(cls):
+        # Playwright's sync API runs an event loop in this thread; the ORM calls between browser steps are synchronous.
+        os.environ['DJANGO_ALLOW_ASYNC_UNSAFE'] = 'true'
+        super().setUpClass()
+        cls.playwright = sync_playwright().start()
+        cls.browser = cls.playwright.chromium.launch()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.playwright.stop()
+        super().tearDownClass()
+        os.environ.pop('DJANGO_ALLOW_ASYNC_UNSAFE', None)
+
+    def setUp(self):
+        self.context = self.browser.new_context(viewport={'width': 390, 'height': 844})
+        self.page = self.context.new_page()
+        self.addCleanup(self.context.close)
+        self.user = User.objects.create_user('lifter', 'lifter@example.com', PASSWORD)
+        UserProfile.objects.create(
+            user=self.user,
+            onboarding_completed=True,
+            goal='build_muscle',
+            height_inches=70,
+            weight=Decimal('180'),
+            experience_level='beginner',
+            weekly_food_budget=Decimal('60'),
+            equipment=['dumbbells', 'barbell', 'machines'],
+            planned_meals=['breakfast', 'lunch', 'dinner'],
+        )
+        self.page.goto(f'{self.live_server_url}/accounts/login/')
+        self.page.get_by_label('Email or username').fill('lifter@example.com')
+        self.page.get_by_label('Password').fill(PASSWORD)
+        self.page.get_by_role('button', name='Log in', exact=True).click()
+        self.page.wait_for_url('**/dashboard/')
+
+    def start_push_day(self):
+        self.page.goto(f'{self.live_server_url}/workouts/')
+        self.page.get_by_role('button', name='Start Push Day').click()
+        self.page.wait_for_url('**/workouts/sessions/*/')
+        return WorkoutSession.objects.get(user=self.user, finished_at__isnull=True)
+
+    def first_exercise(self):
+        return self.page.locator('[data-entry]').first
+
+    def test_finish_waits_for_a_set_that_is_still_saving(self):
+        # Regression (PR #72 review): ticking a set saves it in the background; a Finish tapped before that save
+        # reached the server finished the workout without the set (or refused to finish).
+        session = self.start_push_day()
+        held: list[Route] = []
+        holding = {'on': True}
+
+        def hold_set_saves(route):
+            if holding['on']:
+                held.append(route)
+            else:
+                route.continue_()
+
+        self.page.route('**/workouts/sets/*/', hold_set_saves)
+
+        block = self.first_exercise()
+        block.get_by_label('Set 1 weight (lb)').fill('135')
+        block.get_by_label('Set 1 done').check()
+        self.page.get_by_role('button', name='Finish workout').click()
+
+        self.page.wait_for_timeout(500)
+        session.refresh_from_db()
+        self.assertTrue(session.is_active, 'Finish was sent before the set was saved')
+        self.assertTrue(held, 'the set save never started')
+
+        # Release the save(s); any that queue up behind them now go straight through.
+        holding['on'] = False
+        for route in held:
+            route.continue_()
+        expect(self.page.get_by_text('Workout saved: 1 exercise, 1 set.')).to_be_visible()
+        session.refresh_from_db()
+        self.assertFalse(session.is_active)
+        saved = ExerciseSet.objects.get(entry__session=session)
+        self.assertEqual((saved.weight, saved.reps, saved.completed), (Decimal('135'), 8, True))
+
+    def test_ticking_a_set_saves_it_and_starts_the_rest_timer(self):
+        session = self.start_push_day()
+        block = self.first_exercise()
+        block.get_by_label('Set 1 weight (lb)').fill('95')
+        block.get_by_label('Set 1 done').check()
+
+        timer = self.page.get_by_role('region', name='Rest · Barbell Bench Press')
+        expect(timer).to_be_visible()
+        expect(self.page.locator('[data-rest-announce]')).to_have_text('Rest started: 1 minute 30 seconds.')
+        expect(self.page.locator('[data-sets-done]')).to_have_text('1')
+        first = ExerciseSet.objects.filter(entry__session=session).order_by('entry__position', 'position').first()
+        assert first is not None
+        self.assertEqual((first.weight, first.completed), (Decimal('95'), True))
+
+        timer.get_by_role('button', name='Skip').click()
+        expect(timer).to_be_hidden()

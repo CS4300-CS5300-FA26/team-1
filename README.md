@@ -195,7 +195,7 @@ starter fallback, saved weeks, split rotation and switching, the AI trainer, the
 planner and pricing, recipe catalog and loader, connectors and fallbacks, Meal Plan page) and `grocery/test_*.py` (combining
 and amounts, costs, the Grocery List page, and the price file) and `workouts/tests.py` / `workouts/test_services.py` (starting, logging, finishing, cancelling, editing, history, the
 exercise library, templates, access control, the catalog, carry-over, and the progression check) and `spotify/test_*.py` (state checks, link/login/signup rules, token refresh and relink, encryption at
-rest, configuration, the status endpoint). Browser tests for the Meal Plan page and the Spotify flows are in `e2e/` (see Common Commands).
+rest, configuration, the status endpoint). Browser tests for the Meal Plan page, the Spotify flows, and the workout logger (saving sets, the rest timer, Finish waiting for saves) are in `e2e/` (see Common Commands).
 
 ```shell
 uv run python manage.py test    # Django tests
