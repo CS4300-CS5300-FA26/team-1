@@ -157,11 +157,17 @@ def first_unanswered_step(draft) -> Step | None:
 
 
 def step_initial(draft, step: Step) -> dict[str, Any]:
-    """What the step's form shows when the user comes back to it."""
+    """What the step's form shows when the user comes back to it.
+
+    Draft values are only ever shown as initial values, which the step's form validates again on submit. The one
+    conversion (total inches to feet and inches) treats a malformed height as unanswered instead of erroring, so a
+    tampered or outdated session just asks the question again (PR #71 review).
+    """
     answers = {name: draft['answers'][name] for name in step.fields if name in draft['answers']}
-    if step.slug == 'body' and answers.get('height_inches'):
-        total = int(answers.pop('height_inches'))
-        answers['height_feet'], answers['height_extra_inches'] = divmod(total, 12)
+    if step.slug == 'body' and 'height_inches' in answers:
+        total = answers.pop('height_inches')
+        if isinstance(total, str) and total.isdigit():
+            answers['height_feet'], answers['height_extra_inches'] = divmod(int(total), 12)
     return answers
 
 

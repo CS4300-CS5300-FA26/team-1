@@ -282,6 +282,32 @@ class WizardFlowTests(OnboardingTestBase):
                 self.assertNotIn(field, self.client.session[SESSION_KEY]['answers'])
                 self.assertFalse(UserProfile.objects.get(user=user).onboarding_completed)
 
+    def test_a_malformed_draft_never_breaks_a_step_page(self):
+        # Regression (PR #71 review): opening a step converted the saved height with int() and raised a 500.
+        for bad_height in ('tall', '', '-5', ['70'], None):
+            with self.subTest(height=bad_height):
+                self.client.logout()
+                user = self.make_user(f'step-{len(str(bad_height))}-{type(bad_height).__name__}')
+                self.log_in_as(user)
+                self.answer_steps()
+                session = self.client.session
+                draft = session[SESSION_KEY]
+                draft['answers']['height_inches'] = bad_height
+                session[SESSION_KEY] = draft
+                session.save()
+
+                # Never an error: a step either shows, or (when the bad value leaves the height unanswered) sends the
+                # user back to the "About you" question.
+                for step in STEPS:
+                    self.assertIn(self.client.get(self.step_url(step.slug)).status_code, (200, 302), step.slug)
+                response = self.client.get(self.step_url('body'))
+                self.assertEqual(response.status_code, 200)
+                body = response.content.decode()
+                self.assertNotRegex(body, r'name="height_feet"[^>]*value=')
+                # Answering the step again repairs the draft.
+                self.client.post(self.step_url('body'), STEP_ANSWERS['body'])
+                self.assertEqual(self.client.session[SESSION_KEY]['answers']['height_inches'], '70')
+
     def test_a_tampered_session_is_sent_back_to_the_broken_question(self):
         user = self.make_user()
         self.log_in_as(user)
