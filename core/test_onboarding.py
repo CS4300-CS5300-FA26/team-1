@@ -254,6 +254,60 @@ class WizardFlowTests(OnboardingTestBase):
         for key in ('breakfast', 'lunch', 'dinner'):
             self.assertRegex(page, rf'type="checkbox" name="planned_meals" value="{key}"[^>]*checked')
 
+    def test_a_malformed_draft_never_breaks_the_review_page(self):
+        # Regression (PR #71 review): the review page converted session values with int() and Decimal() before
+        # validating them, so a malformed draft raised a 500 on GET.
+        cases = [
+            ('height_inches', 'tall', 'body'),
+            ('weekly_food_budget', 'lots', 'food'),
+            ('equipment', 'dumbbells', 'equipment'),  # a string where a list belongs
+            ('goal', ['build_muscle'], 'goal'),  # a list where a string belongs
+        ]
+        for field, bad_value, step in cases:
+            with self.subTest(field=field):
+                self.client.logout()
+                user = self.make_user(f'tamper-{field}')
+                self.log_in_as(user)
+                self.answer_steps()
+                session = self.client.session
+                draft = session[SESSION_KEY]
+                draft['answers'][field] = bad_value
+                session[SESSION_KEY] = draft
+                session.save()
+
+                response = self.client.get(reverse('onboarding_review'), follow=True)
+
+                self.assertRedirects(response, self.step_url(step))
+                self.assertContains(response, 'Please answer this question again.')
+                self.assertNotIn(field, self.client.session[SESSION_KEY]['answers'])
+                self.assertFalse(UserProfile.objects.get(user=user).onboarding_completed)
+
+    def test_a_malformed_draft_never_breaks_a_step_page(self):
+        # Regression (PR #71 review): opening a step converted the saved height with int() and raised a 500.
+        for bad_height in ('tall', '', '-5', ['70'], None):
+            with self.subTest(height=bad_height):
+                self.client.logout()
+                user = self.make_user(f'step-{len(str(bad_height))}-{type(bad_height).__name__}')
+                self.log_in_as(user)
+                self.answer_steps()
+                session = self.client.session
+                draft = session[SESSION_KEY]
+                draft['answers']['height_inches'] = bad_height
+                session[SESSION_KEY] = draft
+                session.save()
+
+                # Never an error: a step either shows, or (when the bad value leaves the height unanswered) sends the
+                # user back to the "About you" question.
+                for step in STEPS:
+                    self.assertIn(self.client.get(self.step_url(step.slug)).status_code, (200, 302), step.slug)
+                response = self.client.get(self.step_url('body'))
+                self.assertEqual(response.status_code, 200)
+                body = response.content.decode()
+                self.assertNotRegex(body, r'name="height_feet"[^>]*value=')
+                # Answering the step again repairs the draft.
+                self.client.post(self.step_url('body'), STEP_ANSWERS['body'])
+                self.assertEqual(self.client.session[SESSION_KEY]['answers']['height_inches'], '70')
+
     def test_a_tampered_session_is_sent_back_to_the_broken_question(self):
         user = self.make_user()
         self.log_in_as(user)
@@ -284,6 +338,10 @@ class MissingAnswerTests(OnboardingTestBase):
         self.assertEqual(response.status_code, 200)  # re-rendered, not redirected
         self.assertContains(response, 'Weekly food budget is required.')
         self.assertContains(response, 'aria-invalid="true"')
+        # An announced summary links to the field, so screen-reader users hear why the step didn't advance (PR #71).
+        self.assertContains(response, '<div class="alert alert--error" role="alert">')
+        self.assertContains(response, 'One answer needs fixing:')
+        self.assertContains(response, '<a href="#id_weekly_food_budget">Weekly food budget ($)</a>')
         # The meals on this screen and every earlier answer are still filled in.
         self.assertCountEqual(response.context['form']['planned_meals'].value(), ['breakfast', 'dinner'])
         answers = self.client.session[SESSION_KEY]['answers']
@@ -601,7 +659,9 @@ class ProfileSettingsTests(OnboardingTestBase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Some answers need fixing.')
+        self.assertContains(response, 'answers need fixing:')
+        self.assertContains(response, 'role="alert"')
+        self.assertContains(response, '<a href="#id_goal_0">Your goal</a>')
         for field in ('goal', 'height_feet', 'weight', 'equipment', 'experience_level', 'weekly_food_budget'):
             self.assertIn(field, response.context['form'].errors)
         self.assertEqual(UserProfile.objects.get(user=user).goal, 'build_muscle')
