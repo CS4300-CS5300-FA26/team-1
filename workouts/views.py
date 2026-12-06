@@ -688,7 +688,7 @@ def template_update_item(request, pk):
         form.save()
         messages.success(request, f'{item.exercise.name} updated.')
     else:
-        messages.error(request, 'Sets must be 1 to 10, and reps (or seconds) at least 1.')
+        messages.error(request, 'Sets must be 1 to 10, reps 1 to 500, and seconds 1 to 14,400 (4 hours).')
     return redirect(f'{reverse("workout_template", args=[item.template_id])}#item-{item.pk}')
 
 

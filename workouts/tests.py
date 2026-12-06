@@ -694,3 +694,51 @@ class NameRaceTests(WorkoutTestBase):
             )
         self.assertContains(response, 'That name was just taken. Please try again.')
         self.assertEqual(WorkoutTemplate.objects.filter(owner=self.user).count(), 2)
+
+
+class TrackingAndTargetLimitTests(WorkoutTestBase):
+    """Regressions (PR #72 review)."""
+
+    def test_tracking_is_locked_once_an_exercise_is_in_your_history(self):
+        mine = Exercise.objects.create(owner=self.user, name='Wall Sit', category='legs', tracking='reps')
+        data = {'name': 'Wall Squat Hold', 'category': 'legs', 'equipment': 'none', 'tracking': 'time'}
+        log_workout(self.user, mine, [(None, 20, None, True)])
+
+        page = self.client.get(reverse('exercise_edit', args=[mine.pk]))
+        self.assertContains(page, 'is in your workout history')
+        self.assertRegex(page.content.decode(), r'<select name="tracking"[^>]*disabled')
+        self.client.post(reverse('exercise_edit', args=[mine.pk]), data)
+
+        mine.refresh_from_db()
+        self.assertEqual((mine.name, mine.tracking), ('Wall Squat Hold', 'reps'))  # renamed, mode kept
+
+    def test_tracking_can_change_before_it_is_logged(self):
+        mine = Exercise.objects.create(owner=self.user, name='Wall Sit', category='legs', tracking='reps')
+        self.client.post(
+            reverse('exercise_edit', args=[mine.pk]),
+            {'name': 'Wall Sit', 'category': 'legs', 'equipment': 'none', 'tracking': 'time'},
+        )
+        mine.refresh_from_db()
+        self.assertEqual(mine.tracking, 'time')
+
+    def test_template_targets_follow_the_exercise(self):
+        template = WorkoutTemplate.objects.create(owner=self.user, name='Limits')
+        push_up = TemplateExercise.objects.create(template=template, exercise=catalog('Push-Up'), position=0)
+        plank = TemplateExercise.objects.create(
+            template=template, exercise=catalog('Plank'), position=1, target_reps=30
+        )
+
+        def post(item, reps):
+            data = {f'item-{item.pk}-target_sets': '3', f'item-{item.pk}-target_reps': str(reps)}
+            return self.client.post(reverse('workout_template_item', args=[item.pk]), data, follow=True)
+
+        self.assertContains(post(push_up, 501), 'reps 1 to 500')
+        post(push_up, 500)
+        self.assertContains(post(plank, 14401), 'seconds 1 to 14,400')
+        post(plank, 600)
+        push_up.refresh_from_db()
+        plank.refresh_from_db()
+        self.assertEqual((push_up.target_reps, plank.target_reps), (500, 600))
+        page = self.client.get(reverse('workout_template', args=[template.pk])).content.decode()
+        self.assertRegex(page, rf'name="item-{push_up.pk}-target_reps"[^>]*max="500"')
+        self.assertRegex(page, rf'name="item-{plank.pk}-target_reps"[^>]*max="14400"')
