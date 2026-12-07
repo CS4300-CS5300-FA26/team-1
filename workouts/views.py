@@ -7,12 +7,13 @@ confirmation dialog (JavaScript) or the confirmation page (no JavaScript) adds.
 """
 
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Prefetch, ProtectedError
+from django.db.models import Count, Prefetch, ProtectedError, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -26,8 +27,10 @@ from plans.services import week_start_for
 from plans.starter import starter_plan
 
 from . import services
+from .catalog import SOURCE_NOTICE
 from .forms import (
     ExerciseForm,
+    GenerateTemplateForm,
     RestForm,
     SaveAsTemplateForm,
     SessionDetailsForm,
@@ -38,6 +41,7 @@ from .forms import (
 )
 from .models import (
     CATEGORY_CHOICES,
+    EXERCISE_EQUIPMENT_CHOICES,
     REST_CHOICES,
     Exercise,
     ExerciseSet,
@@ -409,25 +413,48 @@ def add_exercise(request, pk):
     return render(
         request,
         'workouts/exercise_picker.html',
-        {'session': session, **_catalog_context(request)},
+        {
+            'session': session,
+            'action': reverse('workout_add_exercise', args=[session.pk]),
+            'back_url': _session_url(session, edit=not session.is_active),
+            'back_label': session.name,
+            **_catalog_context(request),
+        },
     )
 
 
-def _catalog_context(request):
+CATALOG_PAGE_SIZE = 40
+
+
+def _catalog_context(request, exercises=None):
+    """Search, muscle group and equipment filters plus paging, for the library and the pickers (plain GET links)."""
     query = request.GET.get('q', '').strip()[:80]
     category = request.GET.get('category', '')
-    exercises = Exercise.objects.visible_to(request.user)
+    equipment = request.GET.get('equipment', '')
+    exercises = Exercise.objects.visible_to(request.user) if exercises is None else exercises
     if query:
         exercises = exercises.filter(name__icontains=query)
     if category in dict(CATEGORY_CHOICES):
         exercises = exercises.filter(category=category)
     else:
         category = ''
+    if equipment in dict(EXERCISE_EQUIPMENT_CHOICES):
+        exercises = exercises.filter(equipment=equipment)
+    else:
+        equipment = ''
+    page = Paginator(exercises.order_by('name', 'pk'), CATALOG_PAGE_SIZE).get_page(request.GET.get('page'))
+    # The current filters, for links that keep them (filter chips and page links).
+    keep = {key: value for key, value in (('q', query), ('equipment', equipment)) if value}
     return {
-        'exercises': exercises.order_by('name'),
+        'exercises': page.object_list,
+        'page': page,
         'query': query,
         'category': category,
         'categories': CATEGORY_CHOICES,
+        'equipment': equipment,
+        'equipment_choices': EXERCISE_EQUIPMENT_CHOICES,
+        'filter_query': urlencode(keep),
+        'page_query': urlencode({**keep, **({'category': category} if category else {})}),
     }
 
 
@@ -538,6 +565,13 @@ def exercise_list(request):
     context = _catalog_context(request)
     context['my_count'] = Exercise.objects.filter(owner=request.user).count()
     return render(request, 'workouts/exercise_list.html', context)
+
+
+@login_required
+def exercise_detail(request, pk):
+    """How to do an exercise: the catalog's muscles and steps (ADR-023), or the basics of one of your own."""
+    exercise = get_object_or_404(Exercise.objects.filter(Q(owner__isnull=True) | Q(owner=request.user)), pk=pk)
+    return render(request, 'workouts/exercise_detail.html', {'exercise': exercise, 'notice': SOURCE_NOTICE})
 
 
 def _session_from_query(request):
@@ -673,16 +707,26 @@ def template_detail(request, pk):
             'items': [
                 {'item': item, 'form': TemplateItemForm(instance=item, prefix=f'item-{item.pk}')} for item in items
             ],
-            'exercises': Exercise.objects.visible_to(request.user).order_by('category', 'name') if editable else [],
-            'categories': dict(CATEGORY_CHOICES),
         },
     )
 
 
 @login_required
-@require_POST
 def template_add_item(request, pk):
+    """Pick an exercise to add to one of your templates (GET), and add it (POST)."""
     template = _own_template(request, pk)
+    if request.method != 'POST':
+        return render(
+            request,
+            'workouts/exercise_picker.html',
+            {
+                'template': template,
+                'action': reverse('workout_template_add', args=[template.pk]),
+                'back_url': reverse('workout_template', args=[template.pk]),
+                'back_label': template.name,
+                **_catalog_context(request),
+            },
+        )
     exercise_id = request.POST.get('exercise', '')
     if not exercise_id.isdigit():
         messages.error(request, 'Choose an exercise to add.')
@@ -692,7 +736,95 @@ def template_add_item(request, pk):
         services.add_template_item(template, exercise)
     except services.WorkoutError as error:
         messages.error(request, str(error))
+    else:
+        messages.success(request, f'{exercise.name} added.')
     return redirect('workout_template', template.pk)
+
+
+@login_required
+def template_generate(request):
+    """Build a new template from muscles, equipment and size (ADR-023)."""
+    profile = UserProfile.objects.filter(user=request.user).first()
+    initial = {'equipment': ['none', *((profile.equipment or []) if profile else [])]}
+    form = GenerateTemplateForm(
+        request.POST if request.method == 'POST' else None, initial=initial, target_choices=services.target_choices()
+    )
+    if request.method == 'POST' and form.is_valid():
+        data = form.cleaned_data
+        try:
+            template, count = services.generate_template(
+                request.user,
+                data['name'],
+                targets=data['targets'],
+                equipment=data['equipment'],
+                count=data['count'],
+                sets=data['sets'],
+                reps=data['reps'],
+            )
+        except services.WorkoutError as error:
+            form.add_error(None, str(error))
+        else:
+            note = '' if count == data['count'] else f' Only {count} exercises fit those choices.'
+            messages.success(request, f'Template “{template.name}” generated. Swap anything you don’t like.{note}')
+            return redirect('workout_template', template.pk)
+    return render(request, 'workouts/template_generate.html', {'form': form})
+
+
+def _swap_page(request, exercise, action, back_url, back_label):
+    """Alternatives that work the same muscle; a search covers the whole library instead."""
+    context = {
+        'current': exercise,
+        'action': action,
+        'back_url': back_url,
+        'back_label': back_label,
+    }
+    if request.GET.get('q', '').strip():
+        context.update(_catalog_context(request, Exercise.objects.visible_to(request.user).exclude(pk=exercise.pk)))
+    else:
+        context.update({'exercises': services.alternatives(request.user, exercise), 'query': ''})
+    return render(request, 'workouts/exercise_swap.html', context)
+
+
+def _chosen_exercise(request):
+    exercise_id = request.POST.get('exercise', '')
+    return _visible_exercise(request, int(exercise_id)) if exercise_id.isdigit() else None
+
+
+@login_required
+def template_swap_item(request, pk):
+    item = _own_item(request, pk)
+    back_url = f'{reverse("workout_template", args=[item.template_id])}#item-{item.pk}'
+    if request.method != 'POST':
+        action = reverse('workout_template_item_swap', args=[item.pk])
+        return _swap_page(request, item.exercise, action, back_url, item.template.name)
+    exercise = _chosen_exercise(request)
+    if exercise is None:
+        messages.error(request, 'Choose an exercise to swap in.')
+        return redirect('workout_template_item_swap', item.pk)
+    old_name = item.exercise.name
+    services.swap_template_item(item, exercise)
+    messages.success(request, f'Swapped {old_name} for {exercise.name}.')
+    return redirect(back_url)
+
+
+@login_required
+def swap_entry(request, pk):
+    entry = _owned_entry(request, pk)
+    if request.method != 'POST':
+        action = reverse('workout_swap_exercise', args=[entry.pk])
+        return _swap_page(request, entry.exercise, action, _session_url(entry.session, entry), entry.session.name)
+    exercise = _chosen_exercise(request)
+    if exercise is None:
+        messages.error(request, 'Choose an exercise to swap in.')
+        return redirect('workout_swap_exercise', entry.pk)
+    old_name = entry.exercise.name
+    try:
+        services.swap_entry(entry, exercise)
+    except services.WorkoutError as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f'Swapped {old_name} for {exercise.name}.')
+    return _back_to_session(entry)
 
 
 def _own_item(request, pk):

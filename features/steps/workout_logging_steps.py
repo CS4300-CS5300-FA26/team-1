@@ -27,12 +27,12 @@ VALID_PASSWORD = '<M42HVb-;p(!2cve9!'
 TODAY = {
     'name': 'Full Body A',
     'exercises': [
-        {'name': 'Goblet Squat', 'sets': 2, 'reps': '8-12'},
+        {'name': 'Dumbbell Goblet Squat', 'sets': 2, 'reps': '8-12'},
         {'name': 'Push-Up', 'sets': 2, 'reps': '8-12'},
     ],
 }
 # What the user enters for each exercise: (weight or None, reps).
-ENTERED = {'Goblet Squat': (Decimal('40'), 10), 'Push-Up': (None, 12)}
+ENTERED = {'Dumbbell Goblet Squat': (Decimal('40'), 10), 'Push-Up': (None, 12)}
 
 
 def make_lifter(context, username='lifter'):
@@ -151,7 +151,7 @@ def step_mastered_last_week(context):
     log_in(context, user)
     today = timezone.localdate()
     last_week = timezone.now() - timedelta(days=today.weekday() + 3)
-    logged_session(user, 'Goblet Squat', [(Decimal('40'), 12), (Decimal('40'), 12)], last_week)
+    logged_session(user, 'Dumbbell Goblet Squat', [(Decimal('40'), 12), (Decimal('40'), 12)], last_week)
 
 
 @when("I open this week's plan")
@@ -245,7 +245,7 @@ def step_workout_gone(context):
 def step_other_user_logged(context):
     other = make_lifter(context, 'someoneelse')
     context.other_session = logged_session(
-        other, 'Deadlift', [(Decimal('405'), 1)], timezone.now() - timedelta(days=1), name='Secret max day'
+        other, 'Barbell Deadlift', [(Decimal('405'), 1)], timezone.now() - timedelta(days=1), name='Secret max day'
     )
 
 

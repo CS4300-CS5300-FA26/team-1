@@ -3,7 +3,7 @@
 The Gherkin scenarios for this story are in features/weekly_plan.feature.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest import mock
@@ -13,6 +13,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from core.models import UserProfile
+from workouts.exercise_data import name_of
 
 from . import generator
 from .generator import PlanGenerationError, calculate_macros, generate_plan
@@ -92,11 +93,11 @@ class GeneratorStructureTests(SimpleTestCase):
         ):
             plan = generate_plan(make_profile(goal=goal, equipment=['cardio']))
             names = exercise_names(plan)
-            self.assertEqual('Treadmill or Bike Intervals' in names, has_cardio, goal)
+            self.assertEqual('Walking on Incline Treadmill' in names, has_cardio, goal)
 
     def test_cardio_falls_back_to_walking_without_cardio_equipment(self):
         plan = generate_plan(make_profile(goal='lose_weight', equipment=['dumbbells']))
-        self.assertIn('Brisk Walk or Jog', exercise_names(plan))
+        self.assertIn('Run', exercise_names(plan))
 
 
 class GeneratorEquipmentTests(SimpleTestCase):
@@ -104,21 +105,35 @@ class GeneratorEquipmentTests(SimpleTestCase):
         for movement, options in generator.EXERCISES.items():
             self.assertEqual(options[-1][0], 'none', movement)
 
+    def test_every_exercise_names_its_catalog_entry(self):
+        plan = generate_plan(make_profile(goal='lose_weight', equipment=['dumbbells', 'cardio']))
+        for day in training_days(plan):
+            for exercise in day['exercises']:
+                self.assertEqual(name_of(exercise['exercise_id']), exercise['name'])
+
+    def test_equipment_users_are_not_given_bodyweight_moves(self):
+        bodyweight = {
+            name for options in generator.EXERCISES.values() for required, name in options if required == 'none'
+        }
+        for week in range(6):
+            names = exercise_names(generate_plan(make_profile(equipment=['dumbbells', 'machines']), week=week))
+            self.assertFalse(set(names) & bodyweight - {'Run', 'Short Stride Run'}, week)
+
     def test_no_equipment_gives_bodyweight_exercises(self):
         names = exercise_names(generate_plan(make_profile(equipment=['none'])))
         self.assertIn('Push-Up', names)
-        self.assertIn('Bodyweight Squat', names)
+        self.assertIn('Potty Squat with Support', names)
         self.assertNotIn('Barbell Bench Press', names)
 
     def test_barbell_gives_barbell_lifts(self):
         names = exercise_names(generate_plan(make_profile(equipment=['barbell'])))
         self.assertIn('Barbell Bench Press', names)
-        self.assertIn('Barbell Back Squat', names)
+        self.assertIn('Barbell Full Squat', names)
 
     def test_dumbbells_give_dumbbell_lifts(self):
         names = exercise_names(generate_plan(make_profile(equipment=['dumbbells'])))
         self.assertIn('Dumbbell Bench Press', names)
-        self.assertIn('Goblet Squat', names)
+        self.assertIn('Dumbbell Goblet Squat', names)
 
     def test_only_cardio_equipment_still_gets_a_full_strength_plan(self):
         plan = generate_plan(make_profile(equipment=['cardio']))
@@ -128,6 +143,41 @@ class GeneratorEquipmentTests(SimpleTestCase):
     def test_unknown_equipment_is_ignored(self):
         names = exercise_names(generate_plan(make_profile(equipment=['trampoline'])))
         self.assertIn('Push-Up', names)
+
+
+class GeneratorRotationTests(SimpleTestCase):
+    """ADR-023: the rule-based plan rotates each movement through the exercises that fit the user's equipment."""
+
+    def test_the_same_week_gives_the_same_plan(self):
+        profile = make_profile(equipment=['dumbbells', 'barbell'])
+        self.assertEqual(generate_plan(profile, week=7), generate_plan(profile, week=7))
+
+    def test_consecutive_weeks_give_different_exercises(self):
+        profile = make_profile(equipment=['dumbbells', 'barbell'])
+        this_week = exercise_names(generate_plan(profile, week=7))
+        next_week = exercise_names(generate_plan(profile, week=8))
+        self.assertNotEqual(this_week, next_week)
+
+    def test_every_fitting_exercise_takes_a_turn(self):
+        profile = make_profile(equipment=['dumbbells'])
+        seen = set()
+        for week in range(10):
+            seen.update(exercise_names(generate_plan(profile, week=week)))
+        self.assertTrue({'Dumbbell Goblet Squat', 'Dumbbell Squat'} <= seen)
+        self.assertTrue({'Dumbbell Bench Press', 'Dumbbell Incline Bench Press'} <= seen)
+
+    def test_week_number_counts_whole_weeks(self):
+        monday = date(2026, 12, 7)
+        self.assertEqual(generator.week_number(monday + timedelta(days=7)), generator.week_number(monday) + 1)
+
+    def test_core_holds_are_timed_and_counted_core_moves_are_reps(self):
+        reps = {}
+        for week in range(4):
+            for day in training_days(generate_plan(make_profile(equipment=['none']), week=week)):
+                for exercise in day['exercises']:
+                    reps[exercise['name']] = exercise['reps']
+        self.assertEqual(reps['Front Plank with Twist'], generator.CORE_REPS)
+        self.assertEqual(reps['Dead Bug'], generator.CORE_COUNT_REPS)
 
 
 class MacroTests(SimpleTestCase):
@@ -194,6 +244,11 @@ class StarterPlanTests(SimpleTestCase):
     def test_callers_cannot_change_the_shared_starter_plan(self):
         starter_plan()['days'][0]['exercises'].clear()
         self.assertTrue(starter_plan()['days'][0]['exercises'])
+
+    def test_starter_exercises_are_catalog_exercises(self):
+        for day in training_days(starter_plan()):
+            for exercise in day['exercises']:
+                self.assertEqual(name_of(exercise['exercise_id']), exercise['name'])
 
 
 class WeekStartTests(SimpleTestCase):

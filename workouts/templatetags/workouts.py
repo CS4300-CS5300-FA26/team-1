@@ -46,9 +46,3 @@ def set_text(exercise_set):
     if exercise_set.weight:
         return f'{weight(exercise_set.weight)} lb × {exercise_set.reps or 0}'
     return f'{exercise_set.reps or 0} reps'
-
-
-@register.filter
-def get_item(mapping, key):
-    """mapping[key] in a template (category labels for <optgroup>s)."""
-    return mapping.get(key, key)

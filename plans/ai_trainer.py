@@ -19,8 +19,9 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 
 from accounts import throttle
+from workouts import movements
 
-from .generator import EXERCISES, SPLIT_LABELS
+from .generator import SPLIT_LABELS
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +35,9 @@ MIN_SETS, MAX_SETS = 1, 5
 MAX_REP_NUMBER = 60  # reps, seconds, or minutes
 REPS_PATTERN = re.compile(r'\d{1,2}(-\d{1,2})?( sec| min)?( each side)?')  # "10", "8-12", "30-45 sec", "8-12 each side"
 
-# Which movement every exercise in the library trains (names are unique across the library).
-MOVEMENT_OF = {name: movement for movement, options in EXERCISES.items() for _, name in options}
+# Which movement every exercise in the library trains, and its catalog id (names are unique across the pools).
+MOVEMENT_OF = movements.movement_of()
+ID_OF = movements.id_of()
 
 SYSTEM_PROMPT = (
     'You are a certified strength and conditioning coach for a beginner-friendly fitness app. '
@@ -64,13 +66,7 @@ def enabled():
 
 def exercise_catalog(equipment):
     """{exercise name: movement} for every exercise someone with this equipment can do."""
-    have = set(equipment or [])
-    return {
-        name: movement
-        for movement, options in EXERCISES.items()
-        for required, name in options
-        if required == 'none' or required in have
-    }
+    return {name: movement for name, (_, movement) in movements.everything(equipment).items()}
 
 
 def _training_days(plan):
@@ -224,7 +220,7 @@ def _validate_day(given, base_day, catalog, number):
             raise AiTrainerError(f'Day {number} has invalid reps.')
         seen.add(name)
         covered.add(catalog[name])
-        clean.append({'name': name, 'sets': sets, 'reps': reps})
+        clean.append({'name': name, 'sets': sets, 'reps': reps, 'exercise_id': ID_OF[name]})
     if not required <= covered:
         raise AiTrainerError(f'Day {number} leaves out a required movement.')
     return clean

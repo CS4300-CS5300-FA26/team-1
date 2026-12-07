@@ -1,165 +1,257 @@
-"""The built-in exercise catalog and example templates (story D-9).
+"""The built-in exercise catalog and example templates (story D-9, ADR-023).
 
-Kept in code rather than a data migration, so adding an exercise is a one-line change. `sync_catalog()` runs after
-every `migrate` (see `WorkoutsConfig.ready`), the same pattern as the recipe catalog (ADR-008): rows are matched by
-name and updated in place, so CI, tests, local databases and the production migrate Job all have the current list.
-Built-in rows that are no longer listed are left alone, because logged workouts may still point at them.
+The exercises come from data/exercise_catalog.json (built from an MIT-licensed dataset by `build_exercise_catalog`;
+the notice in data/LICENSE-exercise-data.txt has to travel with it). `sync_catalog()` runs after every `migrate`
+(see `WorkoutsConfig.ready`), the same pattern as the recipe catalog (ADR-008), so CI, tests, local databases and the
+production migrate Job all have the current list:
 
-Every exercise the weekly plan generator can prescribe (plans/generator.py) is in the catalog under the same name,
-so "Log today's workout" can fill a session from the plan.
+* rows are matched by the file's `id` and updated in place;
+* a built-in row from before ADR-023 (no id yet) with exactly the same name as a catalog entry is adopted by that
+  entry, so workouts already logged against it keep their history;
+* built-in rows that are no longer in the file are marked inactive, not deleted, because logged workouts may still
+  point at them.
+
+Every row is validated before anything is written, in one transaction, so a bad file changes nothing.
 """
 
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, cast
+
+from django.core.exceptions import ValidationError
 from django.db import transaction
 
-# (name, category, equipment, tracking)
-EXERCISES = [
-    # Legs
-    ('Barbell Back Squat', 'legs', 'barbell', 'weight_reps'),
-    ('Leg Press', 'legs', 'machines', 'weight_reps'),
-    ('Goblet Squat', 'legs', 'dumbbells', 'weight_reps'),
-    ('Banded Squat', 'legs', 'bands', 'reps'),
-    ('Bodyweight Squat', 'legs', 'none', 'reps'),
-    ('Romanian Deadlift', 'legs', 'barbell', 'weight_reps'),
-    ('Dumbbell Romanian Deadlift', 'legs', 'dumbbells', 'weight_reps'),
-    ('Banded Good Morning', 'legs', 'bands', 'reps'),
-    ('Glute Bridge', 'legs', 'none', 'reps'),
-    ('Dumbbell Walking Lunge', 'legs', 'dumbbells', 'weight_reps'),
-    ('Barbell Reverse Lunge', 'legs', 'barbell', 'weight_reps'),
-    ('Banded Split Squat', 'legs', 'bands', 'reps'),
-    ('Reverse Lunge', 'legs', 'none', 'reps'),
-    ('Deadlift', 'legs', 'barbell', 'weight_reps'),
-    ('Bulgarian Split Squat', 'legs', 'dumbbells', 'weight_reps'),
-    ('Barbell Hip Thrust', 'legs', 'barbell', 'weight_reps'),
-    ('Leg Curl', 'legs', 'machines', 'weight_reps'),
-    ('Leg Extension', 'legs', 'machines', 'weight_reps'),
-    ('Calf Raise', 'legs', 'none', 'reps'),
-    # Chest
-    ('Barbell Bench Press', 'chest', 'barbell', 'weight_reps'),
-    ('Machine Chest Press', 'chest', 'machines', 'weight_reps'),
-    ('Dumbbell Bench Press', 'chest', 'dumbbells', 'weight_reps'),
-    ('Banded Chest Press', 'chest', 'bands', 'reps'),
-    ('Push-Up', 'chest', 'none', 'reps'),
-    ('Incline Dumbbell Press', 'chest', 'dumbbells', 'weight_reps'),
-    ('Dumbbell Fly', 'chest', 'dumbbells', 'weight_reps'),
-    ('Cable Fly', 'chest', 'machines', 'weight_reps'),
-    # Shoulders
-    ('Barbell Overhead Press', 'shoulders', 'barbell', 'weight_reps'),
-    ('Machine Shoulder Press', 'shoulders', 'machines', 'weight_reps'),
-    ('Dumbbell Shoulder Press', 'shoulders', 'dumbbells', 'weight_reps'),
-    ('Banded Overhead Press', 'shoulders', 'bands', 'reps'),
-    ('Pike Push-Up', 'shoulders', 'none', 'reps'),
-    ('Lateral Raise', 'shoulders', 'dumbbells', 'weight_reps'),
-    ('Rear Delt Fly', 'shoulders', 'dumbbells', 'weight_reps'),
-    ('Face Pull', 'shoulders', 'machines', 'weight_reps'),
-    # Back
-    ('Barbell Bent-Over Row', 'back', 'barbell', 'weight_reps'),
-    ('Seated Cable Row', 'back', 'machines', 'weight_reps'),
-    ('One-Arm Dumbbell Row', 'back', 'dumbbells', 'weight_reps'),
-    ('Banded Row', 'back', 'bands', 'reps'),
-    ('Prone Y-T Raise', 'back', 'none', 'reps'),
-    ('Lat Pulldown', 'back', 'machines', 'weight_reps'),
-    ('Banded Lat Pulldown', 'back', 'bands', 'reps'),
-    ('Dumbbell Pullover', 'back', 'dumbbells', 'weight_reps'),
-    ('Superman Hold', 'back', 'none', 'time'),
-    ('Assisted Pull-Up', 'back', 'machines', 'weight_reps'),
-    # Arms
-    ('Close-Grip Bench Press', 'arms', 'barbell', 'weight_reps'),
-    ('Cable Triceps Pressdown', 'arms', 'machines', 'weight_reps'),
-    ('Dumbbell Overhead Triceps Extension', 'arms', 'dumbbells', 'weight_reps'),
-    ('Banded Triceps Pressdown', 'arms', 'bands', 'reps'),
-    ('Diamond Push-Up', 'arms', 'none', 'reps'),
-    ('Barbell Curl', 'arms', 'barbell', 'weight_reps'),
-    ('Cable Biceps Curl', 'arms', 'machines', 'weight_reps'),
-    ('Dumbbell Curl', 'arms', 'dumbbells', 'weight_reps'),
-    ('Hammer Curl', 'arms', 'dumbbells', 'weight_reps'),
-    ('Banded Curl', 'arms', 'bands', 'reps'),
-    ('Towel Isometric Curl', 'arms', 'none', 'time'),
-    ('Bench Dip', 'arms', 'none', 'reps'),
-    # Core
-    ('Plank', 'core', 'none', 'time'),
-    ('Side Plank', 'core', 'none', 'time'),
-    ('Crunch', 'core', 'none', 'reps'),
-    ('Dead Bug', 'core', 'none', 'reps'),
-    ('Russian Twist', 'core', 'none', 'reps'),
-    # Cardio and full body
-    ('Treadmill or Bike Intervals', 'cardio', 'cardio', 'time'),
-    ('Brisk Walk or Jog', 'cardio', 'none', 'time'),
-    ('Rowing Machine', 'cardio', 'cardio', 'time'),
-    ('Jumping Jacks', 'cardio', 'none', 'time'),
-    ('Mountain Climber', 'full_body', 'none', 'time'),
-    ('Burpee', 'full_body', 'none', 'reps'),
-    ('Kettlebell Swing', 'full_body', 'dumbbells', 'weight_reps'),
+from . import exercise_data
+from .exercise_data import CATALOG_FILE
+
+# The notice the dataset's copyright holder asks to travel with the data. Shown on every exercise's page.
+SOURCE_NOTICE = (
+    'Exercise names, muscles and instruction text: MIT License, Copyright (c) 2026 Hasan Emir Yildirim. '
+    'See LICENSE-exercise-data.txt. Gym visual images and videos are not included and are not covered by that licence.'
+)
+
+CATALOG_FIELDS = [
+    'name',
+    'category',
+    'equipment',
+    'tracking',
+    'body_part',
+    'target',
+    'equipment_detail',
+    'secondary_muscles',
+    'steps',
+    'is_mobility',
+    'is_active',
 ]
 
-# The three example templates every user can start from or copy: (name, description, [(exercise, sets, reps)]).
+# The example templates every user can start from or copy: (name, description, [(catalog id, sets, reps or seconds)]).
 TEMPLATES = [
     (
         'Push Day',
         'Chest, shoulders, and triceps.',
-        [
-            ('Barbell Bench Press', 4, 8),
-            ('Dumbbell Shoulder Press', 3, 10),
-            ('Incline Dumbbell Press', 3, 10),
-            ('Lateral Raise', 3, 12),
-            ('Cable Triceps Pressdown', 3, 12),
-        ],
+        [('0025', 4, 8), ('0405', 3, 10), ('0314', 3, 10), ('0334', 3, 12), ('0201', 3, 12)],
     ),
     (
         'Pull Day',
         'Back, rear shoulders, and biceps.',
-        [
-            ('Lat Pulldown', 4, 10),
-            ('Barbell Bent-Over Row', 3, 8),
-            ('Seated Cable Row', 3, 10),
-            ('Face Pull', 3, 15),
-            ('Dumbbell Curl', 3, 12),
-        ],
+        [('0150', 4, 10), ('0027', 3, 8), ('0861', 3, 10), ('0378', 3, 15), ('0294', 3, 12)],
     ),
     (
         'Leg Day',
         'Quads, hamstrings, glutes, calves, and core.',
+        [('0043', 4, 8), ('0085', 3, 10), ('0739', 3, 12), ('0599', 3, 12), ('0605', 3, 15), ('3665', 3, 45)],
+    ),
+    (
+        'Upper Body',
+        'Presses, rows, and arms with dumbbells and a cable machine.',
+        [('0289', 3, 10), ('0292', 3, 10), ('0426', 3, 10), ('2616', 3, 12), ('0313', 2, 12), ('0430', 2, 12)],
+    ),
+    (
+        'Lower Body',
+        'Squat, hinge, and lunge, plus calves and core.',
+        [('1760', 3, 12), ('1459', 3, 10), ('0336', 3, 10), ('0585', 3, 12), ('0417', 3, 15), ('0276', 3, 10)],
+    ),
+    (
+        'Dumbbell Full Body',
+        'Everything you need is a pair of dumbbells.',
+        [('0413', 3, 10), ('0289', 3, 10), ('0293', 3, 10), ('1459', 3, 10), ('0405', 3, 10), ('0687', 3, 20)],
+    ),
+    (
+        'No-Equipment Full Body',
+        'A full workout with just your bodyweight, at home or anywhere.',
+        [('3769', 3, 12), ('0662', 3, 10), ('3166', 3, 12), ('3013', 3, 15), ('1460', 3, 10), ('0464', 3, 30)],
+    ),
+    (
+        'Resistance Band Workout',
+        'Whole body with one set of bands.',
         [
-            ('Barbell Back Squat', 4, 8),
-            ('Romanian Deadlift', 3, 10),
-            ('Leg Press', 3, 12),
-            ('Leg Curl', 3, 12),
-            ('Calf Raise', 3, 15),
-            ('Plank', 3, 45),
+            ('1004', 3, 15),
+            ('1254', 3, 12),
+            ('3144', 3, 12),
+            ('0997', 3, 12),
+            ('1009', 3, 12),
+            ('0968', 2, 15),
+            ('0998', 2, 15),
         ],
+    ),
+    (
+        'Arm Day',
+        'Biceps and triceps, alternating.',
+        [('0031', 3, 10), ('0030', 3, 8), ('0313', 3, 12), ('0201', 3, 12), ('0195', 3, 12), ('0333', 3, 12)],
+    ),
+    (
+        'Core Strength',
+        'Planks, crunches, and rotation for a stronger midsection.',
+        [('0464', 3, 30), ('0276', 3, 12), ('0687', 3, 20), ('0175', 3, 15), ('0620', 3, 12)],
+    ),
+    (
+        'Conditioning Circuit',
+        'Short, hard intervals to raise your heart rate.',
+        [('0630', 3, 30), ('1160', 3, 30), ('3361', 3, 30), ('0549', 3, 15), ('0685', 1, 600)],
     ),
 ]
 
 
-def sync_catalog():
-    """Create or update the built-in exercises and example templates. Safe to run any number of times."""
+class CatalogError(ValueError):
+    """The catalog file is unreadable or has an invalid entry. Nothing was written."""
+
+
+@dataclass(frozen=True)
+class SyncResult:
+    exercises: int
+    deactivated: int
+    templates: int
+
+
+def slim_catalog(upstream: list[dict[str, Any]]) -> dict[str, Any]:
+    """The upstream dataset as FitPro's catalog: English steps, no media, no ten-language copies of the text."""
+    exercises = []
+    for raw in upstream:
+        try:
+            exercises.append(
+                {
+                    'id': raw['id'],
+                    # A few upstream names have a mis-encoded degree sign ("45в°").
+                    'name': raw['name'].replace('в°', '°').strip(),
+                    'body_part': raw['body_part'],
+                    'target': raw['target'],
+                    'equipment': raw['equipment'],
+                    'secondary_muscles': list(raw.get('secondary_muscles') or []),
+                    'steps': [step.strip() for step in raw['instruction_steps']['en']],
+                }
+            )
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise CatalogError(
+                f'Exercise {raw.get("id") if isinstance(raw, dict) else raw!r} is malformed: {exc!r}'
+            ) from exc
+    return {'notice': SOURCE_NOTICE, 'exercises': exercises}
+
+
+def read_catalog(path: Path = CATALOG_FILE) -> dict[str, Any]:
+    try:
+        data = exercise_data.read(path)
+    except (OSError, ValueError) as exc:
+        raise CatalogError(f'Cannot read {path.name}: {exc}') from exc
+    if not (isinstance(data, dict) and isinstance(data.get('exercises'), list)):
+        raise CatalogError(f'{path.name} needs an "exercises" list.')
+    return data
+
+
+def _field(raw: Any, name: str, where: str) -> Any:
+    try:
+        return raw[name]
+    except (KeyError, TypeError) as exc:
+        raise CatalogError(f'{where} is missing {name!r}.') from exc
+
+
+def _apply(exercise, raw, where):
+    entry = cast(exercise_data.Entry, {name: _field(raw, name, where) for name in exercise_data.Entry.__annotations__})
+    if not all(isinstance(entry[name], str) and entry[name].strip() for name in ('id', 'name', 'body_part', 'target')):
+        raise CatalogError(f'{where} needs a name, body part and target muscle.')
+    steps, muscles = entry['steps'], entry['secondary_muscles']
+    if not (isinstance(steps, list) and steps and all(isinstance(s, str) and s.strip() for s in steps)):
+        raise CatalogError(f'{where} needs a list of non-empty steps.')
+    if not (isinstance(muscles, list) and all(isinstance(m, str) for m in muscles)):
+        raise CatalogError(f'{where} needs secondary_muscles as a list of text.')
+    exercise.source_id = entry['id']
+    exercise.name = exercise_data.display_name(entry['name'])
+    exercise.category = exercise_data.category(entry['body_part'])
+    exercise.equipment = exercise_data.equipment_class(entry['equipment'])
+    exercise.tracking = exercise_data.tracking(entry)
+    exercise.body_part = entry['body_part']
+    exercise.target = entry['target']
+    exercise.equipment_detail = entry['equipment']
+    exercise.secondary_muscles = muscles
+    exercise.steps = steps
+    exercise.is_mobility = exercise_data.is_mobility(entry)
+    exercise.is_active = True
+    try:
+        exercise.full_clean(validate_unique=False, validate_constraints=False)
+    except ValidationError as exc:
+        raise CatalogError(f'{where} is invalid: {exc.message_dict}') from exc
+
+
+def load_exercises(data: dict[str, Any]) -> tuple[int, int]:
+    """Bring the catalog rows in line with `data`. Returns (exercises in the file, rows marked inactive)."""
+    from .models import Exercise
+
+    builtin = list(Exercise.objects.filter(owner__isnull=True))
+    by_id = {e.source_id: e for e in builtin if e.source_id}
+    # Rows from before ADR-023 have no id; one with exactly a catalog name is taken over by that entry.
+    unclaimed = {e.name.lower(): e for e in builtin if not e.source_id}
+    seen: set[str] = set()
+    to_create: list[Exercise] = []
+    to_update: list[Exercise] = []
+    for raw in data['exercises']:
+        source_id = _field(raw, 'id', 'An exercise')
+        where = f'Exercise {source_id!r}'
+        if source_id in seen:
+            raise CatalogError(f'{where} appears twice.')
+        seen.add(source_id)
+        exercise = by_id.get(source_id)
+        if exercise is None and isinstance(raw.get('name'), str):
+            exercise = unclaimed.pop(exercise_data.display_name(raw['name']).lower(), None)
+        exercise = exercise or Exercise(owner=None)
+        _apply(exercise, raw, where)
+        (to_update if exercise.pk else to_create).append(exercise)
+
+    Exercise.objects.bulk_update(to_update, ['source_id', *CATALOG_FIELDS], batch_size=500)
+    Exercise.objects.bulk_create(to_create, batch_size=500)
+    gone = Exercise.objects.filter(owner__isnull=True, is_active=True).exclude(source_id__in=seen)
+    return len(seen), gone.update(is_active=False)
+
+
+def sync_templates() -> int:
+    """Create or update the example templates, and remove examples that are no longer listed."""
     from .models import Exercise, TemplateExercise, WorkoutTemplate
 
-    with transaction.atomic():
-        by_name = {}
-        for name, category, equipment, tracking in EXERCISES:
-            exercise = Exercise.objects.filter(owner__isnull=True, name__iexact=name).first()
-            if exercise is None:
-                exercise = Exercise(owner=None)
-            exercise.name, exercise.category, exercise.equipment, exercise.tracking = (
-                name,
-                category,
-                equipment,
-                tracking,
+    ids = {source_id for _, _, items in TEMPLATES for source_id, _, _ in items}
+    by_id = {e.source_id: e for e in Exercise.objects.filter(owner__isnull=True, is_active=True, source_id__in=ids)}
+    missing = ids - set(by_id)
+    if missing:
+        raise CatalogError(f'Example templates use exercises that are not in the catalog: {sorted(missing)}')
+    for name, description, items in TEMPLATES:
+        template, _ = WorkoutTemplate.objects.get_or_create(
+            owner=None, name=name, defaults={'description': description}
+        )
+        template.description = description
+        template.save()
+        template.items.all().delete()
+        TemplateExercise.objects.bulk_create(
+            TemplateExercise(
+                template=template, exercise=by_id[source_id], position=index, target_sets=sets, target_reps=reps
             )
-            exercise.save()
-            by_name[name] = exercise
+            for index, (source_id, sets, reps) in enumerate(items)
+        )
+    # Workouts started from a removed example keep their exercises (template is SET_NULL); users' copies are theirs.
+    WorkoutTemplate.objects.filter(owner__isnull=True).exclude(name__in=[name for name, _, _ in TEMPLATES]).delete()
+    return len(TEMPLATES)
 
-        for name, description, items in TEMPLATES:
-            template, _ = WorkoutTemplate.objects.get_or_create(
-                owner=None, name=name, defaults={'description': description}
-            )
-            template.description = description
-            template.save()
-            template.items.all().delete()
-            TemplateExercise.objects.bulk_create(
-                TemplateExercise(
-                    template=template, exercise=by_name[exercise], position=index, target_sets=sets, target_reps=reps
-                )
-                for index, (exercise, sets, reps) in enumerate(items)
-            )
-    return len(EXERCISES), len(TEMPLATES)
+
+def sync_catalog(path: Path = CATALOG_FILE) -> SyncResult:
+    """Load the exercise catalog and the example templates. Safe to run any number of times."""
+    data = read_catalog(path)
+    with transaction.atomic():
+        exercises, deactivated = load_exercises(data)
+        templates = sync_templates()
+    return SyncResult(exercises=exercises, deactivated=deactivated, templates=templates)

@@ -5,12 +5,13 @@ Every function that takes a session, entry or set expects one already looked up 
 """
 
 import re
+import secrets
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
-from django.db.models import Max, Q
+from django.db.models import Case, Max, Q, Value, When
 from django.utils import timezone
 
 from .models import (
@@ -70,15 +71,24 @@ def start_session(user, name, template=None, plan_day=None):
 
 
 def _plan_exercises(plan_day):
-    """(catalog exercise, sets, target) for each exercise in a weekly plan day that is in the catalog."""
-    names = [item['name'] for item in plan_day.get('exercises', [])]
-    catalog = {e.name.lower(): e for e in Exercise.objects.filter(owner__isnull=True, name__in=names)}
-    for item in plan_day.get('exercises', []):
-        exercise = catalog.get(item['name'].lower())
-        if exercise is None:
+    """(catalog exercise, sets, target) for each exercise in a weekly plan day that is in the catalog.
+
+    Plans name each exercise's catalog id (ADR-023); plans saved before that only have the name, which still finds
+    the built-in row it was logged against, retired or not.
+    """
+    items = plan_day.get('exercises', [])
+    ids = [item['exercise_id'] for item in items if item.get('exercise_id')]
+    by_id = {e.source_id: e for e in Exercise.objects.filter(owner__isnull=True, source_id__in=ids)}
+    by_name = {}
+    named = Exercise.objects.filter(owner__isnull=True, name__in=[item['name'] for item in items])
+    for exercise in named.order_by('is_active'):  # an active row wins over a retired one with the same name
+        by_name[exercise.name.lower()] = exercise
+    for item in items:
+        found = by_id.get(item.get('exercise_id')) or by_name.get(str(item['name']).lower())
+        if found is None:
             continue
         low, _high, _unit = parse_target(str(item.get('reps', '')))
-        yield exercise, int(item.get('sets') or DEFAULT_TARGET_SETS), low
+        yield found, int(item.get('sets') or DEFAULT_TARGET_SETS), low
 
 
 def finish_session(session):
@@ -159,6 +169,13 @@ def _add_exercise(session, exercise, target_sets, target_reps):
         raise WorkoutError(f'A workout can have up to {MAX_ENTRIES_PER_SESSION} exercises.')
     position = (session.entries.aggregate(top=Max('position'))['top'] or 0) + 1
     entry = SessionExercise.objects.create(session=session, exercise=exercise, position=position)
+    _fill_sets(entry, target_sets, target_reps)
+    return entry
+
+
+def _fill_sets(entry, target_sets, target_reps):
+    """Give an entry its starting sets: last time's, or empty ones aiming at the target."""
+    session, exercise = entry.session, entry.exercise
     previous = last_performance(session.user, exercise, before=session.started_at, exclude_session=session)
     # A finished workout being edited gets sets that are already done; a live one gets sets to tick off.
     done = not session.is_active
@@ -175,7 +192,6 @@ def _add_exercise(session, exercise, target_sets, target_reps):
             fields = {'reps': target_reps or DEFAULT_TARGET_REPS}
         sets = [ExerciseSet(entry=entry, position=i, completed=False, **fields) for i in range(count)]
     ExerciseSet.objects.bulk_create(sets)
-    return entry
 
 
 def add_set(entry):
@@ -318,6 +334,146 @@ def template_from_session(user, session, name):
                 target_reps=target or DEFAULT_TARGET_REPS,
             )
     return template
+
+
+# --- Generated templates and swaps (ADR-023) -----------------------------------------------------
+
+
+def _curated_ids():
+    """Catalog ids picked by hand for the weekly plan and the example templates: tried first when generating."""
+    from .catalog import TEMPLATES
+    from .movements import POOLS
+
+    return {source_id for pool in POOLS.values() for _, source_id in pool} | {
+        source_id for _, _, items in TEMPLATES for source_id, _, _ in items
+    }
+
+
+# Friendlier names for a few of the catalog's muscle names, in the generator's checklist.
+TARGET_LABELS = {
+    'cardiovascular system': 'Cardio (heart and lungs)',
+    'delts': 'Delts (shoulders)',
+    'lats': 'Lats (upper back sides)',
+    'pectorals': 'Pectorals (chest)',
+    'spine': 'Lower back',
+    'traps': 'Traps (upper back and neck)',
+}
+
+
+def target_choices():
+    """[(target muscle, label)] for every muscle the active catalog has strength or cardio work for."""
+    targets = (
+        Exercise.objects.filter(owner__isnull=True, is_active=True, is_mobility=False)
+        .exclude(target='')
+        .values_list('target', flat=True)
+        .distinct()
+        .order_by('target')
+    )
+    return [(target, TARGET_LABELS.get(target, target.capitalize())) for target in targets]
+
+
+def generate_template(user, name, targets, equipment, count, sets, reps, rng=None):
+    """A new template of `count` catalog exercises for the chosen muscles, using only the chosen equipment.
+
+    Exercises are spread evenly over the muscles, in the order given. For each muscle, the hand-picked exercises
+    (plan pools and examples) come first in random order, then the rest of the catalog, so a generated workout is
+    usually built from familiar lifts but differs each time. Stretches are left out.
+    """
+    rng = rng or secrets.SystemRandom()
+    curated = _curated_ids()
+    candidates = list(
+        Exercise.objects.filter(
+            owner__isnull=True,
+            is_active=True,
+            is_mobility=False,
+            target__in=targets,
+            equipment__in=equipment,
+        )
+    )
+    queues = []
+    for target in targets:
+        mine = [e for e in candidates if e.target == target]
+        first = [e for e in mine if e.source_id in curated]
+        rest = [e for e in mine if e.source_id not in curated]
+        rng.shuffle(first)
+        rng.shuffle(rest)
+        queues.append(first + rest)
+    chosen: list[Exercise] = []
+    seen_names: set[str] = set()
+    while len(chosen) < count and any(queues):
+        for queue in queues:
+            while queue:
+                exercise = queue.pop(0)
+                if exercise.name.lower() not in seen_names:
+                    seen_names.add(exercise.name.lower())
+                    chosen.append(exercise)
+                    break
+            if len(chosen) >= count:
+                break
+    if not chosen:
+        raise WorkoutError('No exercises match those muscles and that equipment. Try adding more equipment.')
+    with transaction.atomic():
+        check_can_create_template(user)
+        template = _create_template_with_free_name(user, name, description='Generated from your choices.')
+        TemplateExercise.objects.bulk_create(
+            TemplateExercise(
+                template=template,
+                exercise=exercise,
+                position=position,
+                target_sets=sets,
+                target_reps=DEFAULT_TARGET_SECONDS if exercise.tracking == 'time' else reps,
+            )
+            for position, exercise in enumerate(chosen)
+        )
+    return template, len(chosen)
+
+
+MAX_ALTERNATIVES = 24
+
+
+def alternatives(user, exercise, limit=MAX_ALTERNATIVES):
+    """Exercises that work the same muscle, for swapping `exercise` out: same equipment first, then hand-picked ones."""
+    rows = Exercise.objects.visible_to(user).exclude(pk=exercise.pk).filter(is_mobility=False)
+    rows = rows.filter(target=exercise.target) if exercise.target else rows.filter(category=exercise.category)
+    rows = rows.annotate(
+        other_equipment=Case(When(equipment=exercise.equipment, then=Value(0)), default=Value(1)),
+        not_curated=Case(When(source_id__in=_curated_ids(), then=Value(0)), default=Value(1)),
+    )
+    return list(rows.order_by('other_equipment', 'not_curated', 'name')[:limit])
+
+
+def _target_for(exercise, current_tracking, current_target):
+    """Keep a target when the new exercise is recorded the same way (reps vs time), else use the default."""
+    if (exercise.tracking == 'time') == (current_tracking == 'time'):
+        return current_target
+    return DEFAULT_TARGET_SECONDS if exercise.tracking == 'time' else DEFAULT_TARGET_REPS
+
+
+def swap_template_item(item, exercise):
+    item.target_reps = _target_for(exercise, item.exercise.tracking, item.target_reps)
+    item.exercise = exercise
+    item.save(update_fields=['exercise', 'target_reps'])
+    return item
+
+
+def swap_entry(entry, exercise):
+    """Replace an exercise in a workout in progress with another, before any of its sets are done."""
+    with transaction.atomic():
+        _lock(entry)
+        session = entry.session
+        if not session.is_active:
+            raise WorkoutError('Only a workout in progress can swap exercises. Remove it and add another instead.')
+        sets = list(entry.sets.all())
+        if any(s.completed for s in sets):
+            raise WorkoutError('You have done sets of this exercise already. Add the new exercise instead.')
+        first = sets[0] if sets else None
+        current = (first.seconds if entry.exercise.tracking == 'time' else first.reps) if first else None
+        target = _target_for(exercise, entry.exercise.tracking, current)
+        entry.sets.all().delete()
+        entry.exercise = exercise
+        entry.save(update_fields=['exercise'])
+        _fill_sets(entry, len(sets) or DEFAULT_TARGET_SETS, target)
+    return entry
 
 
 # --- Progress against the weekly plan (D-9: "Next plan reflects progress") ----------------------

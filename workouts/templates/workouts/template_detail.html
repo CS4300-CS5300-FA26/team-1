@@ -1,5 +1,5 @@
 {% extends "core/base.html" %}
-{% load static workouts %}
+{% load static %}
 {% block title %}{{ template.name }} | Templates | FitPro{% endblock %}
 {% block extra_head %}<script src="{% static 'workouts/confirm.js' %}" defer></script>{% endblock %}
 {% block body %}
@@ -32,8 +32,8 @@
           {% with item=row.item %}
           <li class="template-item" id="item-{{ item.pk }}">
             <div class="template-item__name">
-              <strong>{{ item.exercise.name }}</strong>
-              <span class="text-muted text-sm">{{ item.exercise.get_category_display }}</span>
+              <strong><a href="{% url 'exercise_detail' item.exercise.pk %}">{{ item.exercise.name }}</a></strong>
+              <span class="text-muted text-sm">{% with exercise=item.exercise %}{% include "workouts/_exercise_meta.html" %}{% endwith %}</span>
             </div>
             {% if editable %}
               <form method="post" action="{% url 'workout_template_item' item.pk %}" class="template-item__form">
@@ -48,6 +48,7 @@
                 </div>
                 <button type="submit" class="btn btn--secondary btn--sm">Save<span class="visually-hidden"> {{ item.exercise.name }}</span></button>
               </form>
+              <a class="btn btn--ghost btn--sm" href="{% url 'workout_template_item_swap' item.pk %}">Swap<span class="visually-hidden"> {{ item.exercise.name }}</span></a>
               <form method="post" action="{% url 'workout_template_item_remove' item.pk %}">
                 {% csrf_token %}
                 <button type="submit" class="btn btn--ghost btn--sm">Remove<span class="visually-hidden"> {{ item.exercise.name }}</span></button>
@@ -64,22 +65,7 @@
     {% endif %}
 
     {% if editable %}
-      <form method="post" action="{% url 'workout_template_add' template.pk %}" class="add-row">
-        {% csrf_token %}
-        <div class="form-field">
-          <label for="template-add-exercise">Add an exercise</label>
-          <select id="template-add-exercise" name="exercise" required>
-            <option value="">Choose an exercise…</option>
-            {% regroup exercises by category as groups %}
-            {% for group in groups %}
-              <optgroup label="{{ categories|get_item:group.grouper }}">
-                {% for exercise in group.list %}<option value="{{ exercise.pk }}">{{ exercise.name }}{% if exercise.owner_id %} (yours){% endif %}</option>{% endfor %}
-              </optgroup>
-            {% endfor %}
-          </select>
-        </div>
-        <button type="submit" class="btn btn--secondary">Add</button>
-      </form>
+      <a class="btn btn--secondary" href="{% url 'workout_template_add' template.pk %}">+ Add an exercise</a>
       <p class="text-sm"><a href="{% url 'exercise_create' %}">Can't find it? Create your own exercise.</a></p>
     {% endif %}
   </section>

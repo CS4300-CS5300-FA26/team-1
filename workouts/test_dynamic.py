@@ -1,0 +1,248 @@
+"""Generated templates, swapping exercises, and the plan's movement pools (ADR-023)."""
+
+import random
+from decimal import Decimal
+
+from django.test import SimpleTestCase
+from django.urls import reverse
+
+from . import services
+from .exercise_data import entries, is_mobility
+from .models import Exercise, ExerciseSet, TemplateExercise, WorkoutTemplate
+from .movements import POOLS, options
+from .test_services import catalog, log_workout
+from .tests import WorkoutTestBase
+
+
+class MovementPoolTests(SimpleTestCase):
+    def test_every_pooled_id_is_in_the_catalog_and_not_a_stretch(self):
+        for movement, pool in POOLS.items():
+            for _, source_id in pool:
+                with self.subTest(movement=movement, id=source_id):
+                    self.assertIn(source_id, entries())
+                    self.assertFalse(is_mobility(entries()[source_id]))
+
+    def test_every_movement_has_a_bodyweight_option(self):
+        for movement, pool in POOLS.items():
+            self.assertIn('none', {required for required, _ in pool}, movement)
+
+    def test_an_exercise_is_in_one_pool_only(self):
+        ids = [source_id for pool in POOLS.values() for _, source_id in pool]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_equipment_users_get_equipment_options_and_others_get_bodyweight(self):
+        dumbbell = {name for _, name in options('push', ['dumbbells'])}
+        self.assertEqual(dumbbell, {'Dumbbell Bench Press', 'Dumbbell Incline Bench Press'})
+        self.assertIn('Push-Up', {name for _, name in options('push', ['none'])})
+        self.assertIn('Push-Up', {name for _, name in options('push', ['trampoline'])})
+
+
+class GenerateTemplateServiceTests(WorkoutTestBase):
+    def generate(self, targets=('pectorals', 'lats'), equipment=('dumbbells', 'machines'), count=6, seed=1):
+        return services.generate_template(
+            self.user, 'Generated', list(targets), list(equipment), count, 3, 10, rng=random.Random(seed)
+        )
+
+    def test_it_builds_the_size_asked_for_from_the_chosen_muscles_and_equipment(self):
+        template, count = self.generate()
+        items = list(template.items.select_related('exercise'))
+        self.assertEqual(count, 6)
+        self.assertEqual(len(items), 6)
+        self.assertEqual(template.owner, self.user)
+        for item in items:
+            self.assertIn(item.exercise.target, {'pectorals', 'lats'})
+            self.assertIn(item.exercise.equipment, {'dumbbells', 'machines'})
+            self.assertIsNone(item.exercise.owner_id)
+            self.assertFalse(item.exercise.is_mobility)
+
+    def test_muscles_take_turns(self):
+        template, _ = self.generate()
+        targets = [item.exercise.target for item in template.items.select_related('exercise')]
+        self.assertEqual(targets, ['pectorals', 'lats'] * 3)
+
+    def test_hand_picked_exercises_come_first(self):
+        template, _ = self.generate(count=4)
+        curated = services._curated_ids()
+        self.assertTrue(all(item.exercise.source_id in curated for item in template.items.select_related('exercise')))
+
+    def test_different_runs_give_different_workouts(self):
+        workouts = {tuple(item.exercise_id for item in self.generate(seed=seed)[0].items.all()) for seed in range(5)}
+        self.assertGreater(len(workouts), 1)
+
+    def test_timed_exercises_get_seconds_and_the_rest_get_reps(self):
+        template, _ = self.generate(targets=['abs'], equipment=['none'], count=10)
+        for item in template.items.select_related('exercise'):
+            expected = services.DEFAULT_TARGET_SECONDS if item.exercise.tracking == 'time' else 10
+            self.assertEqual(item.target_reps, expected, item.exercise.name)
+
+    def test_fewer_matches_than_asked_gives_what_there_is(self):
+        _, count = self.generate(targets=['abductors'], equipment=['none'], count=10)
+        self.assertLess(count, 10)
+
+    def test_no_matches_is_an_error_and_creates_nothing(self):
+        with self.assertRaises(services.WorkoutError):
+            self.generate(targets=['abductors'], equipment=['cardio'])
+        self.assertFalse(WorkoutTemplate.objects.filter(owner=self.user).exists())
+
+    def test_the_template_cap_applies(self):
+        for number in range(services.MAX_TEMPLATES):
+            WorkoutTemplate.objects.create(owner=self.user, name=f'T{number}')
+        with self.assertRaises(services.WorkoutError):
+            self.generate()
+
+    def test_a_name_already_used_gets_a_number(self):
+        first, _ = self.generate()
+        second, _ = self.generate()
+        self.assertEqual((first.name, second.name), ('Generated', 'Generated (2)'))
+
+
+class GenerateTemplatePageTests(WorkoutTestBase):
+    url = reverse('workout_template_generate')
+
+    def test_login_required(self):
+        self.client.logout()
+        self.assertRedirects(self.client.get(self.url), f'{reverse("login")}?next={self.url}')
+
+    def test_the_form_starts_from_the_profiles_equipment(self):
+        page = self.client.get(self.url)
+        self.assertEqual(sorted(page.context['form'].initial['equipment']), ['barbell', 'dumbbells', 'none'])
+        self.assertContains(page, 'Pectorals')
+        self.assertContains(page, '<h1>Generate a template</h1>', html=True)
+
+    def test_posting_creates_a_template_and_opens_it(self):
+        data = {'name': 'Chest and back', 'targets': ['pectorals', 'upper back'], 'equipment': ['barbell']}
+        response = self.client.post(self.url, {**data, 'count': 4, 'sets': 4, 'reps': 8})
+        template = WorkoutTemplate.objects.get(owner=self.user)
+        self.assertRedirects(response, reverse('workout_template', args=[template.pk]))
+        self.assertEqual(template.items.count(), 4)
+        self.assertEqual({item.target_sets for item in template.items.all()}, {4})
+
+    def test_bad_choices_are_refused_with_messages(self):
+        response = self.client.post(self.url, {'name': '', 'targets': ['gills'], 'equipment': [], 'count': 50})
+        self.assertEqual(response.status_code, 200)
+        form = response.context['form']
+        self.assertEqual(set(form.errors), {'name', 'targets', 'equipment', 'count', 'sets', 'reps'})
+        self.assertFalse(WorkoutTemplate.objects.filter(owner=self.user).exists())
+
+    def test_no_matches_is_shown_on_the_form(self):
+        data = {'name': 'Hips', 'targets': ['abductors'], 'equipment': ['cardio'], 'count': 3}
+        response = self.client.post(self.url, {**data, 'sets': 3, 'reps': 10})
+        self.assertContains(response, 'No exercises match those muscles')
+
+
+class AlternativesTests(WorkoutTestBase):
+    def test_same_muscle_with_the_same_equipment_first(self):
+        bench = catalog('Barbell Bench Press')
+        found = services.alternatives(self.user, bench)
+        self.assertNotIn(bench, found)
+        self.assertTrue(found)
+        self.assertTrue(all(e.target == 'pectorals' and not e.is_mobility for e in found))
+        self.assertEqual(found[0].equipment, 'barbell')
+        self.assertLessEqual(len(found), services.MAX_ALTERNATIVES)
+
+    def test_your_own_exercises_use_their_muscle_group(self):
+        mine = Exercise.objects.create(owner=self.user, name='Sandbag Carry', category='full_body')
+        other = Exercise.objects.create(owner=self.user, name='Sled Drag', category='full_body')
+        theirs = Exercise.objects.create(owner=self.make_user('other'), name='Tire Flip', category='full_body')
+        found = services.alternatives(self.user, mine)
+        self.assertIn(other, found)
+        self.assertNotIn(theirs, found)
+
+
+class SwapTemplateItemTests(WorkoutTestBase):
+    def setUp(self):
+        super().setUp()
+        self.template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
+        self.item = TemplateExercise.objects.create(
+            template=self.template, exercise=catalog('Barbell Bench Press'), target_sets=4, target_reps=8
+        )
+        self.url = reverse('workout_template_item_swap', args=[self.item.pk])
+
+    def test_the_page_lists_alternatives_and_searches_the_library(self):
+        page = self.client.get(self.url)
+        self.assertContains(page, 'Swap Barbell Bench Press')
+        self.assertContains(page, 'Dumbbell Bench Press')
+        search = self.client.get(self.url, {'q': 'goblet'})
+        self.assertContains(search, 'Dumbbell Goblet Squat')
+
+    def test_swapping_keeps_the_targets(self):
+        dumbbell = catalog('Dumbbell Bench Press')
+        response = self.client.post(self.url, {'exercise': dumbbell.pk})
+        self.assertRedirects(response, f'{reverse("workout_template", args=[self.template.pk])}#item-{self.item.pk}')
+        self.item.refresh_from_db()
+        self.assertEqual((self.item.exercise, self.item.target_sets, self.item.target_reps), (dumbbell, 4, 8))
+
+    def test_swapping_to_a_timed_exercise_resets_the_target_to_seconds(self):
+        self.client.post(self.url, {'exercise': catalog('Power Point Plank').pk})
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.target_reps, services.DEFAULT_TARGET_SECONDS)
+
+    def test_only_your_templates_and_visible_exercises(self):
+        theirs = Exercise.objects.create(owner=self.make_user('other'), name='Secret Lift', category='chest')
+        self.assertEqual(self.client.post(self.url, {'exercise': theirs.pk}).status_code, 404)
+        self.assertRedirects(self.client.post(self.url, {'exercise': ''}), self.url)
+        example = WorkoutTemplate.objects.get(owner__isnull=True, name='Push Day').items.all()[0]
+        example_url = reverse('workout_template_item_swap', args=[example.pk])
+        self.assertEqual(self.client.get(example_url).status_code, 404)
+        self.assertEqual(self.client.post(example_url, {'exercise': catalog('Push-Up').pk}).status_code, 404)
+
+
+class SwapEntryTests(WorkoutTestBase):
+    def setUp(self):
+        super().setUp()
+        self.session, _ = self.start()
+        self.entry = services.add_exercise(self.session, catalog('Barbell Bench Press'), target_sets=4, target_reps=8)
+        self.url = reverse('workout_swap_exercise', args=[self.entry.pk])
+
+    def test_swapping_rebuilds_the_sets_for_the_new_exercise(self):
+        squat = catalog('Dumbbell Goblet Squat')
+        log_workout(self.user, squat, [(Decimal('40'), 12, None, True)] * 2)
+        self.client.post(self.url, {'exercise': squat.pk})
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.exercise, squat)
+        sets = list(self.entry.sets.all())
+        self.assertEqual([(s.weight, s.reps, s.completed) for s in sets], [(Decimal('40'), 12, False)] * 2)
+
+    def test_without_history_the_set_count_and_target_carry_over(self):
+        self.client.post(self.url, {'exercise': catalog('Dumbbell Bench Press').pk})
+        self.assertEqual([s.reps for s in self.entry.sets.all()], [8, 8, 8, 8])
+
+    def test_the_session_page_offers_swap_until_a_set_is_done(self):
+        page = self.client.get(reverse('workout_session', args=[self.session.pk]))
+        self.assertContains(page, f'href="{self.url}"')
+        self.assertContains(page, f'href="{reverse("exercise_detail", args=[self.entry.exercise_id])}"')
+        first = self.entry.sets.first()
+        first.completed = True
+        first.save()
+        page = self.client.get(reverse('workout_session', args=[self.session.pk]))
+        self.assertNotContains(page, f'href="{self.url}"')
+
+    def test_an_exercise_with_done_sets_cant_be_swapped(self):
+        ExerciseSet.objects.filter(entry=self.entry).update(completed=True)
+        self.client.post(self.url, {'exercise': catalog('Push-Up').pk})
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.exercise.name, 'Barbell Bench Press')
+
+    def test_a_finished_workout_cant_swap(self):
+        with self.assertRaises(services.WorkoutError):
+            self.session.finished_at = self.session.started_at
+            self.session.save()
+            services.swap_entry(self.entry, catalog('Push-Up'))
+
+    def test_another_users_entry_is_not_found(self):
+        self.client.force_login(self.make_user('other'))
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.client.post(self.url, {'exercise': catalog('Push-Up').pk}).status_code, 404)
+
+
+class TemplatePickerTests(WorkoutTestBase):
+    def test_adding_to_a_template_uses_the_searchable_picker(self):
+        template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
+        url = reverse('workout_template_add', args=[template.pk])
+        detail = self.client.get(reverse('workout_template', args=[template.pk]))
+        self.assertContains(detail, f'href="{url}"')
+        page = self.client.get(url, {'q': 'goblet'})
+        self.assertContains(page, 'Dumbbell Goblet Squat')
+        self.assertContains(page, f'action="{url}"')
+        other = WorkoutTemplate.objects.create(owner=self.make_user('other'), name='Theirs')
+        self.assertEqual(self.client.get(reverse('workout_template_add', args=[other.pk])).status_code, 404)

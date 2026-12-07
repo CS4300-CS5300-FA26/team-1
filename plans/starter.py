@@ -6,12 +6,13 @@ It is a 3-day bodyweight full-body plan with general-purpose macro targets.
 
 from copy import deepcopy
 
+# Catalog exercises (ADR-023), written out so this file needs nothing else to work.
 _WORKOUT = [
-    {'name': 'Bodyweight Squat', 'sets': 3, 'reps': '10-15'},
-    {'name': 'Push-Up', 'sets': 3, 'reps': '8-12'},
-    {'name': 'Glute Bridge', 'sets': 3, 'reps': '10-15'},
-    {'name': 'Reverse Lunge', 'sets': 3, 'reps': '8-12'},
-    {'name': 'Plank', 'sets': 3, 'reps': '30-45 sec'},
+    {'name': 'Potty Squat with Support', 'sets': 3, 'reps': '10-15', 'exercise_id': '3132'},
+    {'name': 'Push-Up', 'sets': 3, 'reps': '8-12', 'exercise_id': '0662'},
+    {'name': 'Low Glute Bridge on Floor', 'sets': 3, 'reps': '10-15', 'exercise_id': '3013'},
+    {'name': 'Walking Lunge', 'sets': 3, 'reps': '8-12', 'exercise_id': '1460'},
+    {'name': 'Power Point Plank', 'sets': 3, 'reps': '30-45 sec', 'exercise_id': '3665'},
 ]
 
 _STARTER_PLAN = {

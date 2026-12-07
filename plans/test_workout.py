@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from core.models import UserProfile
+from plans.models import WeeklyPlan
 from spotify.models import SpotifyAccount
 from spotify.testing import TEST_SETTINGS, UNCONFIGURED_SETTINGS, FakeSpotify
 
@@ -53,6 +54,9 @@ class WorkoutTestBase(TestCase):
     def start(self):
         return self.client.post(reverse('start_workout'), follow=True)
 
+    def mondays_first_exercise(self):
+        return WeeklyPlan.objects.get(user=self.user).data['days'][0]['exercises'][0]['name']
+
 
 class StartWorkoutTests(WorkoutTestBase):
     def test_login_required(self):
@@ -80,7 +84,7 @@ class StartWorkoutTests(WorkoutTestBase):
         response = self.start()
         self.assertRedirects(response, reverse('workout'))
         self.assertContains(response, 'Now playing on Spotify: <strong>Beast Mode Workout</strong>', html=False)
-        self.assertContains(response, 'Goblet Squat')  # Monday's exercises
+        self.assertContains(response, self.mondays_first_exercise())
         self.assertEqual(self.spotify.searches()[0]['q'], ['full body workout'])
 
     def test_reloading_the_workout_screen_does_not_start_the_music_again(self):
@@ -145,7 +149,7 @@ class WorkoutScreenTests(WorkoutTestBase):
     def test_before_starting_it_offers_the_start_button(self):
         response = self.client.get(reverse('workout'))
         self.assertContains(response, "Start today's workout")
-        self.assertContains(response, 'Goblet Squat')
+        self.assertContains(response, self.mondays_first_exercise())
         self.assertNotContains(response, 'music-heading')
 
     def test_yesterdays_music_is_not_shown_today(self):

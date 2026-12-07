@@ -2537,6 +2537,12 @@ input[type="radio"] {
 /* Exercise library and picker. */
 .search-bar { display: flex; gap: var(--space-2); }
 .search-bar .form-input { flex: 1; }
+/* A search bar with more than one field (search plus a filter): fields wrap, the button lines up with the inputs. */
+.search-bar--wrap { flex-wrap: wrap; align-items: end; gap: var(--space-3); }
+.search-bar__query { flex: 1 1 14rem; }
+
+/* Numbered how-to steps (exercise pages). */
+.steps-list { display: grid; gap: var(--space-2); margin: 0; padding-left: var(--space-5); }
 
 .filter-chips {
   display: flex;

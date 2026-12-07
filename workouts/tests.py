@@ -14,6 +14,7 @@ from core.models import UserProfile
 from plans.models import WeeklyPlan
 from plans.starter import starter_plan
 
+from . import views
 from .models import Exercise, ExerciseSet, SessionExercise, TemplateExercise, WorkoutSession, WorkoutTemplate
 from .test_services import PASSWORD, catalog, log_workout
 
@@ -182,7 +183,7 @@ class StartTests(WorkoutTestBase):
         day = self.plan_day(
             [
                 {'name': 'Dumbbell Bench Press', 'sets': 3, 'reps': '8-12'},
-                {'name': 'Plank', 'sets': 2, 'reps': '30-45 sec'},
+                {'name': 'Power Point Plank', 'sets': 2, 'reps': '30-45 sec'},
                 {'name': 'Not In The Catalog', 'sets': 3, 'reps': '10'},
             ]
         )
@@ -192,7 +193,7 @@ class StartTests(WorkoutTestBase):
         self.assertRedirects(response, reverse('workout_session', args=[session.pk]))
         self.assertEqual(session.name, 'Upper Body A')
         entries = list(session.entries.all())
-        self.assertEqual([e.exercise.name for e in entries], ['Dumbbell Bench Press', 'Plank'])
+        self.assertEqual([e.exercise.name for e in entries], ['Dumbbell Bench Press', 'Power Point Plank'])
         self.assertEqual([s.reps for s in entries[0].sets.all()], [8, 8, 8])
         self.assertEqual([s.seconds for s in entries[1].sets.all()], [30, 30])
 
@@ -289,7 +290,7 @@ class LoggingTests(WorkoutTestBase):
                 self.assertEqual(self.post_set(self.first, **values).status_code, 400)
 
     def test_timed_sets_record_seconds(self):
-        entry = SessionExercise.objects.create(session=self.session, exercise=catalog('Plank'))
+        entry = SessionExercise.objects.create(session=self.session, exercise=catalog('Power Point Plank'))
         plank = ExerciseSet.objects.create(entry=entry)
         self.assertEqual(self.post_set(plank, seconds='', completed='on').status_code, 400)
         self.assertTrue(self.post_set(plank, seconds='60', completed='on').json()['ok'])
@@ -331,11 +332,12 @@ class LoggingTests(WorkoutTestBase):
         mine = Exercise.objects.create(owner=self.user, name='Sandbag Carry', category='full_body')
         theirs = Exercise.objects.create(owner=self.make_user('other'), name='Secret Lift', category='full_body')
         url = reverse('workout_add_exercise', args=[self.session.pk])
-        page = self.client.get(url)
+        page = self.client.get(url, {'category': 'full_body'})
         self.assertContains(page, 'Sandbag Carry')
         self.assertNotContains(page, 'Secret Lift')
+        self.assertNotContains(self.client.get(url, {'q': 'secret'}), 'Secret Lift')
         filtered = self.client.get(url, {'category': 'core', 'q': 'plank'})
-        self.assertContains(filtered, '>Plank')
+        self.assertContains(filtered, '>Power Point Plank')
         self.assertNotContains(filtered, 'Barbell Bench Press')
         self.client.post(url, {'exercise': mine.pk})
         self.assertTrue(self.session.entries.filter(exercise=mine).exists())
@@ -345,14 +347,16 @@ class LoggingTests(WorkoutTestBase):
     def test_logger_shows_last_time_in_the_previous_column(self):
         log_workout(
             self.user,
-            catalog('Lateral Raise'),
+            catalog('Dumbbell Lateral Raise'),
             [(Decimal('15'), 12, None, True)],
             started_at=timezone.now() - timedelta(days=3),
         )
         session = WorkoutSession.objects.get(pk=self.session.pk)
         session.started_at = timezone.now()
         session.save()
-        self.client.post(reverse('workout_add_exercise', args=[session.pk]), {'exercise': catalog('Lateral Raise').pk})
+        self.client.post(
+            reverse('workout_add_exercise', args=[session.pk]), {'exercise': catalog('Dumbbell Lateral Raise').pk}
+        )
         page = self.client.get(reverse('workout_session', args=[session.pk]))
         self.assertContains(page, '15 lb × 12')
         self.assertContains(page, 'name="set-')
@@ -420,7 +424,7 @@ class EditLoggedWorkoutTests(WorkoutTestBase):
     def setUp(self):
         super().setUp()
         self.session = log_workout(
-            self.user, catalog('Barbell Back Squat'), [(Decimal('185'), 5, None, True)], name='Legs'
+            self.user, catalog('Barbell Full Squat'), [(Decimal('185'), 5, None, True)], name='Legs'
         )
         self.set = ExerciseSet.objects.get(entry__session=self.session)
 
@@ -469,7 +473,7 @@ class EditLoggedWorkoutTests(WorkoutTestBase):
         response = self.client.post(reverse('workout_save_template', args=[self.session.pk]), {'name': 'Squat day'})
         template = WorkoutTemplate.objects.get(owner=self.user)
         self.assertRedirects(response, reverse('workout_template', args=[template.pk]))
-        self.assertEqual(template.items.get().exercise.name, 'Barbell Back Squat')
+        self.assertEqual(template.items.get().exercise.name, 'Barbell Full Squat')
         response = self.client.post(reverse('workout_save_template', args=[self.session.pk]), {'name': ''}, follow=True)
         self.assertContains(response, 'Give the template a name')
 
@@ -517,13 +521,14 @@ class ExerciseLibraryTests(WorkoutTestBase):
 
     def test_names_must_be_new_to_you(self):
         response = self.client.post(
-            reverse('exercise_create'), {'name': 'plank', 'category': 'core', 'equipment': 'none', 'tracking': 'time'}
+            reverse('exercise_create'),
+            {'name': 'push-up', 'category': 'chest', 'equipment': 'none', 'tracking': 'reps'},
         )
         self.assertContains(response, 'You already have an exercise with this name.')
 
     def test_built_in_and_other_users_exercises_cant_be_changed(self):
         theirs = Exercise.objects.create(owner=self.make_user('other'), name='Theirs', category='core')
-        for exercise in (catalog('Plank'), theirs):
+        for exercise in (catalog('Power Point Plank'), theirs):
             with self.subTest(exercise=exercise.name):
                 self.assertEqual(self.client.get(reverse('exercise_edit', args=[exercise.pk])).status_code, 404)
                 self.assertEqual(
@@ -563,11 +568,38 @@ class ExerciseLibraryTests(WorkoutTestBase):
         self.assertFalse(theirs.entries.exists())
 
     def test_library_lists_and_filters(self):
-        page = self.client.get(reverse('exercise_list'), {'category': 'arms'})
-        self.assertContains(page, 'Hammer Curl')
-        self.assertNotContains(page, 'Barbell Back Squat')
+        page = self.client.get(reverse('exercise_list'), {'category': 'arms', 'q': 'hammer curl'})
+        self.assertContains(page, 'Dumbbell Hammer Curl')
+        self.assertNotContains(page, 'Barbell Full Squat')
         self.assertContains(self.client.get(reverse('exercise_list'), {'q': 'zzz'}), 'No exercises match')
-        self.assertContains(self.client.get(reverse('exercise_list'), {'category': 'nonsense'}), 'Barbell Back Squat')
+        nonsense = self.client.get(reverse('exercise_list'), {'category': 'nonsense', 'q': 'full squat'})
+        self.assertContains(nonsense, 'Barbell Full Squat')
+
+    def test_library_filters_by_equipment_and_pages_keep_the_filters(self):
+        page = self.client.get(reverse('exercise_list'), {'equipment': 'dumbbells', 'q': 'squat'})
+        self.assertContains(page, 'Dumbbell Goblet Squat')
+        self.assertNotContains(page, 'Barbell Full Squat')
+        everything = self.client.get(reverse('exercise_list'))
+        total = Exercise.objects.visible_to(self.user).count()
+        self.assertContains(everything, f'{total} exercises, page 1 of')
+        self.assertEqual(len(everything.context['exercises']), views.CATALOG_PAGE_SIZE)
+        legs = self.client.get(reverse('exercise_list'), {'category': 'legs', 'equipment': 'barbell'})
+        self.assertContains(legs, '?page=2&amp;equipment=barbell&amp;category=legs')
+        self.assertContains(self.client.get(reverse('exercise_list'), {'page': '999'}), 'Page ')
+
+    def test_exercise_page_shows_the_steps_and_the_data_licence(self):
+        squat = catalog('Dumbbell Goblet Squat')
+        page = self.client.get(reverse('exercise_detail', args=[squat.pk]))
+        self.assertContains(page, '<h2 id="steps-heading">How to do it</h2>', html=True)
+        self.assertContains(page, squat.steps[0])
+        self.assertContains(page, 'MIT License')
+        self.assertContains(page, 'Quads')
+
+    def test_exercise_page_is_only_for_built_ins_and_your_own(self):
+        mine = Exercise.objects.create(owner=self.user, name='Sandbag Carry', category='full_body')
+        theirs = Exercise.objects.create(owner=self.make_user('other'), name='Secret Lift', category='full_body')
+        self.assertContains(self.client.get(reverse('exercise_detail', args=[mine.pk])), 'Sandbag Carry')
+        self.assertEqual(self.client.get(reverse('exercise_detail', args=[theirs.pk])).status_code, 404)
 
 
 class TemplateTests(WorkoutTestBase):
@@ -576,7 +608,9 @@ class TemplateTests(WorkoutTestBase):
         template = WorkoutTemplate.objects.get(owner=self.user)
         self.assertRedirects(response, reverse('workout_template', args=[template.pk]))
         self.client.post(reverse('workout_template_add', args=[template.pk]), {'exercise': catalog('Push-Up').pk})
-        self.client.post(reverse('workout_template_add', args=[template.pk]), {'exercise': catalog('Plank').pk})
+        self.client.post(
+            reverse('workout_template_add', args=[template.pk]), {'exercise': catalog('Power Point Plank').pk}
+        )
         push_up, plank = template.items.all()
         self.assertEqual((push_up.target_sets, push_up.target_reps, plank.target_reps), (3, 10, 30))
         self.client.post(
@@ -622,7 +656,10 @@ class TemplateTests(WorkoutTestBase):
         ):
             with self.subTest(url=url):
                 self.assertEqual(
-                    self.client.post(url, {'confirmed': 'yes', 'exercise': catalog('Plank').pk}).status_code, 404
+                    self.client.post(
+                        url, {'confirmed': 'yes', 'exercise': catalog('Power Point Plank').pk}
+                    ).status_code,
+                    404,
                 )
         response = self.client.post(reverse('workout_template_copy', args=[push.pk]))
         copy = WorkoutTemplate.objects.get(owner=self.user)
@@ -758,7 +795,7 @@ class TrackingAndTargetLimitTests(WorkoutTestBase):
         template = WorkoutTemplate.objects.create(owner=self.user, name='Limits')
         push_up = TemplateExercise.objects.create(template=template, exercise=catalog('Push-Up'), position=0)
         plank = TemplateExercise.objects.create(
-            template=template, exercise=catalog('Plank'), position=1, target_reps=30
+            template=template, exercise=catalog('Power Point Plank'), position=1, target_reps=30
         )
 
         def post(item, reps):

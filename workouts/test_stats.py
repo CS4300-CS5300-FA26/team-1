@@ -138,7 +138,7 @@ class VolumeAndStreakTests(TestCase):
         self.assertEqual(stats.change_percent(Decimal('75'), Decimal('100')), -25)
 
     def test_personal_records_keep_the_heaviest_set_newest_first(self):
-        bench, squat = catalog('Barbell Bench Press'), catalog('Barbell Back Squat')
+        bench, squat = catalog('Barbell Bench Press'), catalog('Barbell Full Squat')
         log_workout(
             self.user,
             bench,
@@ -158,7 +158,7 @@ class VolumeAndStreakTests(TestCase):
 
         self.assertEqual(
             [(r.exercise, r.weight, r.reps) for r in records],
-            [('Barbell Back Squat', Decimal('185'), 5), ('Barbell Bench Press', Decimal('155'), 5)],
+            [('Barbell Full Squat', Decimal('185'), 5), ('Barbell Bench Press', Decimal('155'), 5)],
         )
         self.assertEqual([r.is_new for r in records], [True, False])
 
@@ -265,9 +265,9 @@ class DashboardPageTests(TestCase):
 
     def test_only_the_signed_in_users_numbers(self):
         other, _ = make_profile('other')
-        log_workout(other, catalog('Deadlift'), [(Decimal('405'), 1, None, True)], started_at=timezone.now())
+        log_workout(other, catalog('Barbell Deadlift'), [(Decimal('405'), 1, None, True)], started_at=timezone.now())
         response = self.client.get(reverse('dashboard'))
-        self.assertNotContains(response, 'Deadlift')
+        self.assertNotContains(response, 'Barbell Deadlift')
         self.assertContains(response, 'Complete your first workout')
 
     def test_never_generates_a_plan(self):

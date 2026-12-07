@@ -1,11 +1,13 @@
 """Rule-based weekly plan generator (no database or Django imports, so it is easy to test).
 
+Exercises come from the catalog file through workouts/movements.py, which is plain data too (ADR-023).
+
 generate_plan(profile, split=None, after=None) returns a dict:
 
     {
       'days': [  # always 7 entries, Monday first
         {'day': 'Monday', 'name': 'Full Body A',
-         'exercises': [{'name': 'Goblet Squat', 'sets': 3, 'reps': '8-12'}, ...]},
+         'exercises': [{'name': 'Dumbbell Goblet Squat', 'sets': 3, 'reps': '8-12', 'exercise_id': '1760'}, ...]},
         {'day': 'Tuesday', 'name': 'Rest', 'exercises': []},
         ...
       ],
@@ -23,75 +25,17 @@ not available; the caller then falls back to the starter plan.
 
 from typing import Any
 
+from workouts.exercise_data import entries, name_of, tracking
+from workouts.movements import POOLS, options
+
 DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 # --- Exercise library -------------------------------------------------------------------
-# Each movement lists (required equipment, exercise) in order of preference; the first one the
-# user can do wins. The last entry of every movement is bodyweight ('none'), so there is always
-# a fallback. Keys match core.models.EQUIPMENT_CHOICES.
+# Each movement can be filled by several exercises from the catalog (workouts/movements.py, ADR-023), each needing
+# one kind of equipment (keys of core.models.EQUIPMENT_CHOICES). Every movement has a bodyweight ('none') option,
+# so there is always a fallback. Shown here as (required equipment, exercise name).
 EXERCISES = {
-    'squat': [
-        ('barbell', 'Barbell Back Squat'),
-        ('machines', 'Leg Press'),
-        ('dumbbells', 'Goblet Squat'),
-        ('bands', 'Banded Squat'),
-        ('none', 'Bodyweight Squat'),
-    ],
-    'hinge': [
-        ('barbell', 'Romanian Deadlift'),
-        ('dumbbells', 'Dumbbell Romanian Deadlift'),
-        ('bands', 'Banded Good Morning'),
-        ('none', 'Glute Bridge'),
-    ],
-    'push': [
-        ('barbell', 'Barbell Bench Press'),
-        ('machines', 'Machine Chest Press'),
-        ('dumbbells', 'Dumbbell Bench Press'),
-        ('bands', 'Banded Chest Press'),
-        ('none', 'Push-Up'),
-    ],
-    'overhead': [
-        ('barbell', 'Barbell Overhead Press'),
-        ('machines', 'Machine Shoulder Press'),
-        ('dumbbells', 'Dumbbell Shoulder Press'),
-        ('bands', 'Banded Overhead Press'),
-        ('none', 'Pike Push-Up'),
-    ],
-    'row': [
-        ('barbell', 'Barbell Bent-Over Row'),
-        ('machines', 'Seated Cable Row'),
-        ('dumbbells', 'One-Arm Dumbbell Row'),
-        ('bands', 'Banded Row'),
-        ('none', 'Prone Y-T Raise'),
-    ],
-    'pulldown': [
-        ('machines', 'Lat Pulldown'),
-        ('bands', 'Banded Lat Pulldown'),
-        ('dumbbells', 'Dumbbell Pullover'),
-        ('none', 'Superman Hold'),
-    ],
-    'lunge': [
-        ('dumbbells', 'Dumbbell Walking Lunge'),
-        ('barbell', 'Barbell Reverse Lunge'),
-        ('bands', 'Banded Split Squat'),
-        ('none', 'Reverse Lunge'),
-    ],
-    'triceps': [
-        ('barbell', 'Close-Grip Bench Press'),
-        ('machines', 'Cable Triceps Pressdown'),
-        ('dumbbells', 'Dumbbell Overhead Triceps Extension'),
-        ('bands', 'Banded Triceps Pressdown'),
-        ('none', 'Diamond Push-Up'),
-    ],
-    'biceps': [
-        ('barbell', 'Barbell Curl'),
-        ('machines', 'Cable Biceps Curl'),
-        ('dumbbells', 'Dumbbell Curl'),
-        ('bands', 'Banded Curl'),
-        ('none', 'Towel Isometric Curl'),
-    ],
-    'core': [('none', 'Plank')],
-    'cardio': [('cardio', 'Treadmill or Bike Intervals'), ('none', 'Brisk Walk or Jog')],
+    movement: [(required, name_of(source_id)) for required, source_id in pool] for movement, pool in POOLS.items()
 }
 
 # --- Training split ---------------------------------------------------------------------
@@ -144,7 +88,8 @@ GOAL_REPS = {
     'endurance': '15-20',
 }
 GOAL_CARDIO = {'lose_weight': '20 min', 'endurance': '30 min'}
-CORE_REPS = '30-45 sec'
+CORE_REPS = '30-45 sec'  # core holds, such as planks
+CORE_COUNT_REPS = '12-15'  # core exercises counted in reps, such as crunches
 
 # --- Macro targets ----------------------------------------------------------------------
 LB_TO_KG = 0.45359237
@@ -163,12 +108,27 @@ class PlanGenerationError(Exception):
     """The profile is incomplete or invalid, so no plan can be generated."""
 
 
-def pick_exercise(movement, equipment):
-    """Return the best exercise for a movement given the user's equipment keys."""
-    for required, name in EXERCISES[movement]:
-        if required == 'none' or required in equipment:
-            return name
-    raise PlanGenerationError(f'No exercise available for {movement}')  # pragma: no cover
+def pick_exercise(movement, equipment, week=0):
+    """The exercise for a movement given the user's equipment keys, as (catalog id, name).
+
+    Every exercise that fits their equipment takes a turn: `week` (a running week number) moves one step along the
+    list each week, so the same split brings different exercises from one week to the next.
+    """
+    choices = options(movement, equipment)
+    if not choices:  # pragma: no cover (every pool has a bodyweight option; test_movements checks it)
+        raise PlanGenerationError(f'No exercise available for {movement}')
+    return choices[week % len(choices)]
+
+
+def _reps_for(movement, source_id, goal):
+    if movement != 'core':
+        return GOAL_REPS[goal]
+    return CORE_REPS if tracking(entries()[source_id]) == 'time' else CORE_COUNT_REPS
+
+
+def week_number(week_start):
+    """A running number for the week starting on `week_start` (a Monday), for rotating exercises."""
+    return week_start.toordinal() // 7
 
 
 def available_splits(training_days):
@@ -232,11 +192,12 @@ def _read_profile(profile):
     return goal, level, float(weight), float(height), age, equipment
 
 
-def generate_plan(profile, split=None, after=None):
+def generate_plan(profile, split=None, after=None, week=0):
     """Build the 7-day plan and daily macro targets for a profile.
 
     `split` chooses the split style; otherwise `after` (the previous week's style) chooses the
     next one in rotation; with neither, the default style for the profile's level is used.
+    `week` (see week_number) picks which of the fitting exercises each movement gets this week.
     """
     goal, level, weight, height, age, equipment = _read_profile(profile)
 
@@ -257,10 +218,12 @@ def generate_plan(profile, split=None, after=None):
         workout_name, movements = workouts[weekdays.index(index)]
         exercises = []
         for movement in movements:
-            reps = CORE_REPS if movement == 'core' else GOAL_REPS[goal]
-            exercises.append({'name': pick_exercise(movement, equipment), 'sets': sets, 'reps': reps})
+            source_id, name = pick_exercise(movement, equipment, week)
+            reps = _reps_for(movement, source_id, goal)
+            exercises.append({'name': name, 'sets': sets, 'reps': reps, 'exercise_id': source_id})
         if goal in GOAL_CARDIO:
-            exercises.append({'name': pick_exercise('cardio', equipment), 'sets': 1, 'reps': GOAL_CARDIO[goal]})
+            source_id, name = pick_exercise('cardio', equipment, week)
+            exercises.append({'name': name, 'sets': 1, 'reps': GOAL_CARDIO[goal], 'exercise_id': source_id})
         days.append({'day': day_name, 'name': workout_name, 'exercises': exercises})
 
     macros = calculate_macros(goal, weight, height, age, training_days)
