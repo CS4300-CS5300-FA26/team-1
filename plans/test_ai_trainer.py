@@ -121,13 +121,28 @@ class ValidateAnswerTests(SimpleTestCase):
         )
 
     def test_an_answer_with_other_choices_that_cover_the_movements_is_accepted(self):
-        # A bodyweight alternative for the same movement is fine when the user can do it.
+        # Another exercise for the same movement, with the user's equipment, is fine.
+        answer = valid_answer(self.plan)
+        for exercise in answer['days'][0]['exercises']:
+            if exercise['name'] == 'Dumbbell Bench Press':
+                exercise.update(name='Dumbbell Incline Bench Press', sets=3, reps='10-12')
+        names = [e['name'] for e in validate_days(answer, self.plan, self.catalog)[0]]
+        self.assertIn('Dumbbell Incline Bench Press', names)
+
+    def test_a_bodyweight_stand_in_is_refused_when_the_user_has_equipment_for_it(self):
+        # ADR-023 (PR review): the AI follows the rule-based plan's rule, so a lifter with dumbbells gets no push-ups.
+        self.assertNotIn('Push-Up', self.catalog)
         answer = valid_answer(self.plan)
         for exercise in answer['days'][0]['exercises']:
             if exercise['name'] == 'Dumbbell Bench Press':
                 exercise.update(name='Push-Up', sets=3, reps='12-15')
-        names = [e['name'] for e in validate_days(answer, self.plan, self.catalog)[0]]
-        self.assertIn('Push-Up', names)
+        with self.assertRaises(AiTrainerError):
+            validate_days(answer, self.plan, self.catalog)
+
+    def test_core_holds_stay_on_offer_with_equipment(self):
+        catalog = exercise_catalog(['machines', 'bands'])
+        self.assertEqual(catalog['Front Plank with Twist'], 'core')
+        self.assertEqual(catalog['Cable Kneeling Crunch'], 'core')
 
     def test_answers_that_are_not_the_right_shape_are_rejected(self):
         for label, answer in {

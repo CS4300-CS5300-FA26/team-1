@@ -143,28 +143,32 @@ POOLS: dict[str, list[tuple[str, str]]] = {
 }
 
 
+# Movements whose bodyweight options stay on offer whatever equipment someone has: planks and dead bugs are core work
+# for everyone, and the only equipped core options are a cable crunch and a band crunch.
+BODYWEIGHT_ALWAYS = {'core'}
+
+
 def options(movement: str, equipment) -> list[tuple[str, str]]:
     """[(catalog id, name)] someone with `equipment` can do for `movement`, best first.
 
-    Exercises that use their equipment come first; bodyweight ones only when they have nothing that fits, so a
-    lifter with dumbbells isn't given push-ups.
+    Exercises that use their equipment come first; bodyweight ones only when they have nothing that fits (or the
+    movement is in BODYWEIGHT_ALWAYS), so a lifter with dumbbells isn't given push-ups.
     """
     have = set(equipment or [])
     pool = POOLS[movement]
     equipped = [source_id for required, source_id in pool if required != 'none' and required in have]
-    chosen = equipped or [source_id for required, source_id in pool if required == 'none']
+    bodyweight = [source_id for required, source_id in pool if required == 'none']
+    chosen = equipped + bodyweight if movement in BODYWEIGHT_ALWAYS or not equipped else equipped
     return [(source_id, name_of(source_id)) for source_id in chosen]
 
 
 def everything(equipment) -> dict[str, tuple[str, str]]:
-    """{name: (catalog id, movement)} for every exercise in any pool that `equipment` allows, bodyweight included."""
-    have = set(equipment or []) | {'none'}
-    return {
-        name_of(source_id): (source_id, movement)
-        for movement, pool in POOLS.items()
-        for required, source_id in pool
-        if required in have
-    }
+    """{name: (catalog id, movement)} for every exercise `options()` offers someone with `equipment`.
+
+    The AI trainer chooses from this, so its plans follow the same rule as the rule-based plan (PR review): no
+    bodyweight stand-in for a movement the user has equipment for.
+    """
+    return {name: (source_id, movement) for movement in POOLS for source_id, name in options(movement, equipment)}
 
 
 def movement_of() -> dict[str, str]:

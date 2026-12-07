@@ -112,12 +112,17 @@ class GeneratorEquipmentTests(SimpleTestCase):
                 self.assertEqual(name_of(exercise['exercise_id']), exercise['name'])
 
     def test_equipment_users_are_not_given_bodyweight_moves(self):
+        # Core keeps its bodyweight holds for everyone (BODYWEIGHT_ALWAYS); cardio without cardio equipment is a run.
         bodyweight = {
-            name for options in generator.EXERCISES.values() for required, name in options if required == 'none'
+            name
+            for movement, options in generator.EXERCISES.items()
+            if movement not in ('core', 'cardio')
+            for required, name in options
+            if required == 'none'
         }
         for week in range(6):
             names = exercise_names(generate_plan(make_profile(equipment=['dumbbells', 'machines']), week=week))
-            self.assertFalse(set(names) & bodyweight - {'Run', 'Short Stride Run'}, week)
+            self.assertFalse(set(names) & bodyweight, week)
 
     def test_no_equipment_gives_bodyweight_exercises(self):
         names = exercise_names(generate_plan(make_profile(equipment=['none'])))

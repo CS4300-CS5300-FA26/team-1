@@ -10,7 +10,7 @@ from django.urls import reverse
 from . import services
 from .exercise_data import EQUIPMENT_FIXES, entries, equipment_class, equipment_of, is_mobility
 from .models import Exercise, ExerciseSet, TemplateExercise, WorkoutTemplate
-from .movements import POOLS, options
+from .movements import POOLS, everything, options
 from .test_services import catalog, log_workout
 from .tests import WorkoutTestBase
 
@@ -50,6 +50,17 @@ class MovementPoolTests(SimpleTestCase):
         self.assertEqual(dumbbell, {'Dumbbell Bench Press', 'Dumbbell Incline Bench Press'})
         self.assertIn('Push-Up', {name for _, name in options('push', ['none'])})
         self.assertIn('Push-Up', {name for _, name in options('push', ['trampoline'])})
+
+    def test_core_keeps_its_bodyweight_options_alongside_equipment(self):
+        core = {name for _, name in options('core', ['machines'])}
+        self.assertTrue({'Cable Kneeling Crunch', 'Front Plank with Twist', 'Dead Bug'} <= core)
+
+    def test_everything_offers_what_options_offers_and_no_more(self):
+        for equipment in (['dumbbells'], ['none'], ['barbell', 'machines', 'cardio'], []):
+            with self.subTest(equipment=equipment):
+                expected = {name for movement in POOLS for _, name in options(movement, equipment)}
+                self.assertEqual(set(everything(equipment)), expected)
+        self.assertNotIn('Push-Up', everything(['dumbbells']))
 
 
 class GenerateTemplateServiceTests(WorkoutTestBase):
