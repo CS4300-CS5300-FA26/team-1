@@ -300,7 +300,7 @@ control playback. The `spotify` app uses Spotify's OAuth 2.0 Authorization Code 
 * **Decisions:** a change that alters the architecture, security posture, or a tradeoff gets an ADR in `docs/adrs/`.
 
 ## Deployment
-Production runs on Google Cloud. Architecture, workflow, and meal plan data lineage diagrams are in `docs/diagrams/`, the
+Production runs on Google Cloud. Architecture, workflow, and meal plan and exercise catalog data lineage diagrams are in `docs/diagrams/`, the
 decisions behind them are in `docs/adrs/`, and the one-time GCP setup steps are in
 [deployment_gcp_config.md](docs/configurations/deployment_gcp_config.md). 
 Settings read secrets from `/var/secrets/<name>` in Kubernetes and fall back to environment variables / `.env` locally; set `BEHIND_HTTPS_PROXY=False` to run the production image over plain HTTP.
