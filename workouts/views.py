@@ -582,9 +582,19 @@ def _session_from_query(request):
     return None
 
 
+def _template_from_query(request):
+    """The template to add a new exercise to, if the user came from its picker (?template=<id>, theirs only)."""
+    template_id = request.GET.get('template') or request.POST.get('template') or ''
+    if template_id.isdigit():
+        return WorkoutTemplate.objects.filter(pk=int(template_id), owner=request.user).first()
+    return None
+
+
 @login_required
 def exercise_create(request):
     session = _session_from_query(request)
+    template = None if session else _template_from_query(request)
+    context = {'session': session, 'template': template, 'exercise': None}
     form = ExerciseForm(request.POST if request.method == 'POST' else None, user=request.user)
     if request.method == 'POST' and form.is_valid():
         exercise = form.save(commit=False)
@@ -597,7 +607,15 @@ def exercise_create(request):
             messages.error(request, str(error))
             return redirect('exercise_list')
         if not saved:
-            return render(request, 'workouts/exercise_form.html', {'form': form, 'session': session, 'exercise': None})
+            return render(request, 'workouts/exercise_form.html', {'form': form, **context})
+        if template is not None:
+            try:
+                services.add_template_item(template, exercise)
+            except services.WorkoutError as error:
+                messages.error(request, f'{exercise.name} was created, but not added: {error}')
+            else:
+                messages.success(request, f'{exercise.name} created and added to {template.name}.')
+            return redirect('workout_template', template.pk)
         if session is not None:
             try:
                 entry = services.add_exercise(session, exercise)
@@ -608,7 +626,7 @@ def exercise_create(request):
             return _back_to_session(entry)
         messages.success(request, f'{exercise.name} added to your exercises.')
         return redirect('exercise_list')
-    return render(request, 'workouts/exercise_form.html', {'form': form, 'session': session, 'exercise': None})
+    return render(request, 'workouts/exercise_form.html', {'form': form, **context})
 
 
 @login_required

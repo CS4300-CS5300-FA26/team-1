@@ -392,6 +392,12 @@ code {
   list-style: none;
 }
 
+/* .grid-auto resets its margin (it's often a <ul>), which also cancelled the gap a .stack puts above it, so a heading
+   row sat right on the cards. Give that gap back. */
+.stack > * + .grid-auto { margin-top: var(--space-4); }
+.stack--sm > * + .grid-auto { margin-top: var(--space-2); }
+.stack--lg > * + .grid-auto { margin-top: var(--space-6); }
+
 /* 4. Components ---------------------------------------------------------------------------- */
 
 /* Skip link: first focusable element on every page (2.4.1). */

@@ -72,7 +72,7 @@
                   <th scope="col">Reps</th>
                 {% endif %}
                 <th scope="col">Done</th>
-                {% if not session.is_active %}<th scope="col"><span class="visually-hidden">Remove</span></th>{% endif %}
+                <th scope="col"><span class="visually-hidden">Remove</span></th>
               </tr>
             </thead>
             <tbody>
@@ -97,14 +97,12 @@
                     </label>
                     <noscript><button type="submit" form="set-form-{{ row.set.pk }}" class="btn btn--secondary btn--sm">Save</button></noscript>
                   </td>
-                  {% if not session.is_active %}
-                    <td>
-                      <form method="post" action="{% url 'workout_delete_set' row.set.pk %}">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn--ghost btn--icon btn--sm" aria-label="Remove set {{ row.number }}">×</button>
-                      </form>
-                    </td>
-                  {% endif %}
+                  <td>
+                    <form method="post" action="{% url 'workout_delete_set' row.set.pk %}">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn--ghost btn--icon btn--sm" aria-label="Remove set {{ row.number }} of {{ entry.exercise.name }}">×</button>
+                    </form>
+                  </td>
                 </tr>
               {% endfor %}
             </tbody>

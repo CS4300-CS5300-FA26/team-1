@@ -2,6 +2,7 @@
 
 import random
 from decimal import Decimal
+from unittest import mock
 
 from django.test import SimpleTestCase
 from django.urls import reverse
@@ -246,3 +247,56 @@ class TemplatePickerTests(WorkoutTestBase):
         self.assertContains(page, f'action="{url}"')
         other = WorkoutTemplate.objects.create(owner=self.make_user('other'), name='Theirs')
         self.assertEqual(self.client.get(reverse('workout_template_add', args=[other.pk])).status_code, 404)
+
+
+class CreateFromTemplatePickerTests(WorkoutTestBase):
+    """PR review: an exercise created from a template's picker is added to that template."""
+
+    def setUp(self):
+        super().setUp()
+        self.template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
+        self.create_url = f'{reverse("exercise_create")}?template={self.template.pk}'
+        self.data = {'name': 'Sandbag Carry', 'category': 'full_body', 'equipment': 'none', 'tracking': 'time'}
+
+    def test_the_picker_and_template_page_link_to_create_with_the_template(self):
+        picker = self.client.get(reverse('workout_template_add', args=[self.template.pk]))
+        self.assertContains(picker, f'href="{self.create_url}"')
+        detail = self.client.get(reverse('workout_template', args=[self.template.pk]))
+        self.assertContains(detail, f'href="{self.create_url}"')
+        form = self.client.get(self.create_url)
+        self.assertContains(form, 'added to your template Mine')
+        self.assertContains(form, f'<input type="hidden" name="template" value="{self.template.pk}">', html=True)
+
+    def test_creating_adds_it_to_the_template(self):
+        response = self.client.post(reverse('exercise_create'), {**self.data, 'template': self.template.pk})
+        self.assertRedirects(response, reverse('workout_template', args=[self.template.pk]))
+        item = self.template.items.get()
+        self.assertEqual((item.exercise.name, item.target_reps), ('Sandbag Carry', services.DEFAULT_TARGET_SECONDS))
+
+    def test_another_users_template_is_ignored(self):
+        theirs = WorkoutTemplate.objects.create(owner=self.make_user('other'), name='Theirs')
+        response = self.client.post(reverse('exercise_create'), {**self.data, 'template': theirs.pk})
+        self.assertRedirects(response, reverse('exercise_list'))
+        self.assertFalse(theirs.items.exists())
+        self.assertTrue(Exercise.objects.filter(owner=self.user, name='Sandbag Carry').exists())
+
+    def test_a_full_template_still_keeps_the_new_exercise(self):
+        with mock.patch.object(services, 'MAX_TEMPLATE_ITEMS', 0):
+            response = self.client.post(reverse('exercise_create'), {**self.data, 'template': self.template.pk})
+        self.assertRedirects(response, reverse('workout_template', args=[self.template.pk]))
+        self.assertFalse(self.template.items.exists())
+        self.assertTrue(Exercise.objects.filter(owner=self.user, name='Sandbag Carry').exists())
+
+
+class RemoveSetDuringWorkoutTests(WorkoutTestBase):
+    """Feedback: a workout in progress could only grow sets, so a 3-set prescription couldn't become 2."""
+
+    def test_a_live_workout_offers_remove_on_each_set_and_it_works(self):
+        session, _ = self.start()
+        entry = services.add_exercise(session, catalog('Push-Up'), target_sets=3)
+        page = self.client.get(reverse('workout_session', args=[session.pk]))
+        last = entry.sets.last()
+        self.assertContains(page, f'action="{reverse("workout_delete_set", args=[last.pk])}"')
+        self.assertContains(page, 'aria-label="Remove set 3 of Push-Up"')
+        self.client.post(reverse('workout_delete_set', args=[last.pk]))
+        self.assertEqual(entry.sets.count(), 2)

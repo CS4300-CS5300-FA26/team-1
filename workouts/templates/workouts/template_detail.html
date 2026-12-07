@@ -66,7 +66,7 @@
 
     {% if editable %}
       <a class="btn btn--secondary" href="{% url 'workout_template_add' template.pk %}">+ Add an exercise</a>
-      <p class="text-sm"><a href="{% url 'exercise_create' %}">Can't find it? Create your own exercise.</a></p>
+      <p class="text-sm"><a href="{% url 'exercise_create' %}?template={{ template.pk }}">Can't find it? Create your own exercise.</a></p>
     {% endif %}
   </section>
 
