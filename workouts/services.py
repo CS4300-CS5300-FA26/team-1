@@ -470,17 +470,25 @@ def alternatives(user, exercise, limit=MAX_ALTERNATIVES):
     return list(rows.order_by('other_equipment', 'not_curated', 'name')[:limit])
 
 
-def _target_for(exercise, current_tracking, current_target):
-    """Keep a target when the new exercise is recorded the same way (reps vs time), else use the default."""
-    if (exercise.tracking == 'time') == (current_tracking == 'time'):
-        return current_target
-    return default_target(exercise)[1]
+def _target_kind(exercise):
+    """How an exercise's target is counted: reps, short timed sets (holds, intervals), or one steady cardio set."""
+    if is_steady_cardio(exercise):
+        return 'cardio'
+    return 'time' if exercise.tracking == 'time' else 'reps'
+
+
+def _swapped_target(old, new, sets, amount):
+    """(sets, reps or seconds) after swapping `old` for `new`: kept when both are counted the same way, otherwise the
+    new exercise's defaults, so a 20-minute run never becomes a 1,200-second plank, nor a plank a 30-second run."""
+    if _target_kind(old) == _target_kind(new):
+        return sets, amount
+    return default_target(new)
 
 
 def swap_template_item(item, exercise):
-    item.target_reps = _target_for(exercise, item.exercise.tracking, item.target_reps)
+    item.target_sets, item.target_reps = _swapped_target(item.exercise, exercise, item.target_sets, item.target_reps)
     item.exercise = exercise
-    item.save(update_fields=['exercise', 'target_reps'])
+    item.save(update_fields=['exercise', 'target_sets', 'target_reps'])
     return item
 
 
@@ -496,11 +504,11 @@ def swap_entry(entry, exercise):
             raise WorkoutError('You have done sets of this exercise already. Add the new exercise instead.')
         first = sets[0] if sets else None
         current = (first.seconds if entry.exercise.tracking == 'time' else first.reps) if first else None
-        target = _target_for(exercise, entry.exercise.tracking, current)
+        count, target = _swapped_target(entry.exercise, exercise, len(sets) or None, current)
         entry.sets.all().delete()
         entry.exercise = exercise
         entry.save(update_fields=['exercise'])
-        _fill_sets(entry, len(sets) or DEFAULT_TARGET_SETS, target)
+        _fill_sets(entry, count, target)
     return entry
 
 

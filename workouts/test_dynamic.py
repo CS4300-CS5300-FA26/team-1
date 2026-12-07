@@ -163,7 +163,33 @@ class CardioDefaultsTests(WorkoutTestBase):
         template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
         item = services.add_template_item(template, catalog('Push-Up'))
         services.swap_template_item(item, catalog('Run'))
-        self.assertEqual(item.target_reps, services.DEFAULT_CARDIO_MINUTES * 60)
+        self.assertEqual((item.target_sets, item.target_reps), (1, services.DEFAULT_CARDIO_MINUTES * 60))
+
+    def test_swapping_between_steady_cardio_and_other_timed_moves_resets_the_target(self):
+        # PR review: both are timed, but a 20-minute run isn't a 1,200-second plank, nor a 30-second plank a run.
+        template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
+        item = services.add_template_item(template, catalog('Run'))
+        services.swap_template_item(item, catalog('Power Point Plank'))
+        self.assertEqual((item.target_sets, item.target_reps), (3, services.DEFAULT_TARGET_SECONDS))
+        services.swap_template_item(item, catalog('Walking on Incline Treadmill'))
+        self.assertEqual((item.target_sets, item.target_reps), (1, services.DEFAULT_CARDIO_MINUTES * 60))
+
+    def test_swapping_within_a_kind_keeps_the_users_target(self):
+        template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
+        item = services.add_template_item(template, catalog('Run'), target_reps=35 * 60)
+        services.swap_template_item(item, catalog('Walking on Incline Treadmill'))
+        self.assertEqual((item.target_sets, item.target_reps), (1, 35 * 60))
+        plank = services.add_template_item(template, catalog('Power Point Plank'), target_sets=4, target_reps=60)
+        services.swap_template_item(plank, catalog('Front Plank with Twist'))
+        self.assertEqual((plank.target_sets, plank.target_reps), (4, 60))
+
+    def test_swapping_a_workouts_run_for_a_plank_gives_plank_sets(self):
+        session, _ = self.start()
+        entry = services.add_exercise(session, catalog('Run'))
+        services.swap_entry(entry, catalog('Power Point Plank'))
+        self.assertEqual([s.seconds for s in entry.sets.all()], [services.DEFAULT_TARGET_SECONDS] * 3)
+        services.swap_entry(entry, catalog('Run'))
+        self.assertEqual([s.seconds for s in entry.sets.all()], [services.DEFAULT_CARDIO_MINUTES * 60])
 
 
 class AlternativesTests(WorkoutTestBase):
