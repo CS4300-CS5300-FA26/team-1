@@ -108,16 +108,22 @@ class PlanGenerationError(Exception):
     """The profile is incomplete or invalid, so no plan can be generated."""
 
 
+# Weeks each exercise is kept before the next one takes its turn. Progress is judged on the same exercise from one
+# week to the next ("Level up", workouts.services.plan_progress), so changing it every week would hide it (PR review);
+# a block of a few weeks keeps the variety and leaves three weeks of each block to progress in.
+ROTATION_WEEKS = 4
+
+
 def pick_exercise(movement, equipment, week=0):
     """The exercise for a movement given the user's equipment keys, as (catalog id, name).
 
     Every exercise that fits their equipment takes a turn: `week` (a running week number) moves one step along the
-    list each week, so the same split brings different exercises from one week to the next.
+    list every ROTATION_WEEKS weeks, so the plan changes from block to block but not within one.
     """
     choices = options(movement, equipment)
     if not choices:  # pragma: no cover (every pool has a bodyweight option; test_movements checks it)
         raise PlanGenerationError(f'No exercise available for {movement}')
-    return choices[week % len(choices)]
+    return choices[(week // ROTATION_WEEKS) % len(choices)]
 
 
 def _reps_for(movement, source_id, goal):

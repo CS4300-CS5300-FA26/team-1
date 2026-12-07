@@ -770,7 +770,7 @@ def template_generate(request):
     if request.method == 'POST' and form.is_valid():
         data = form.cleaned_data
         try:
-            template, count = services.generate_template(
+            generated = services.generate_template(
                 request.user,
                 data['name'],
                 targets=data['targets'],
@@ -783,8 +783,16 @@ def template_generate(request):
         except services.WorkoutError as error:
             form.add_error(None, str(error))
         else:
-            note = '' if count == data['count'] else f' Only {count} exercises fit those choices.'
-            messages.success(request, f'Template “{template.name}” generated. Swap anything you don’t like.{note}')
+            template = generated.template
+            notes = []
+            if generated.exercises < data['count']:
+                notes.append(f'Only {generated.exercises} exercises fit those choices.')
+            if generated.missing:
+                missing = ', '.join(services.TARGET_LABELS.get(t, t).lower() for t in generated.missing)
+                notes.append(f'Nothing for {missing} with that equipment.')
+            messages.success(
+                request, ' '.join([f'Template “{template.name}” generated. Swap anything you don’t like.', *notes])
+            )
             return redirect('workout_template', template.pk)
     return render(request, 'workouts/template_generate.html', {'form': form})
 

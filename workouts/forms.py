@@ -237,3 +237,15 @@ class GenerateTemplateForm(forms.Form):
     def __init__(self, *args, target_choices, **kwargs):
         super().__init__(*args, **kwargs)
         cast(forms.MultipleChoiceField, self.fields['targets']).choices = target_choices
+
+    def clean(self):
+        cleaned = super().clean() or self.cleaned_data
+        targets, count = cleaned.get('targets') or [], cleaned.get('count')
+        # Each muscle gets at least one exercise, so more muscles than exercises would leave some out (PR review).
+        if count and len(targets) > count:
+            self.add_error(
+                'targets',
+                f'You picked {len(targets)} muscles but only {count} exercises. '
+                'Pick fewer muscles or ask for more exercises.',
+            )
+        return cleaned

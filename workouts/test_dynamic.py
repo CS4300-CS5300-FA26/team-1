@@ -75,7 +75,7 @@ class GenerateTemplateServiceTests(WorkoutTestBase):
         )
 
     def test_it_builds_the_size_asked_for_from_the_chosen_muscles_and_equipment(self):
-        template, count = self.generate()
+        template, count, _ = self.generate()
         items = list(template.items.select_related('exercise'))
         self.assertEqual(count, 6)
         self.assertEqual(len(items), 6)
@@ -87,27 +87,29 @@ class GenerateTemplateServiceTests(WorkoutTestBase):
             self.assertFalse(item.exercise.is_mobility)
 
     def test_muscles_take_turns(self):
-        template, _ = self.generate()
+        template, _, _ = self.generate()
         targets = [item.exercise.target for item in template.items.select_related('exercise')]
         self.assertEqual(targets, ['pectorals', 'lats'] * 3)
 
     def test_hand_picked_exercises_come_first(self):
-        template, _ = self.generate(count=4)
+        template, _, _ = self.generate(count=4)
         curated = services._curated_ids()
         self.assertTrue(all(item.exercise.source_id in curated for item in template.items.select_related('exercise')))
 
     def test_different_runs_give_different_workouts(self):
-        workouts = {tuple(item.exercise_id for item in self.generate(seed=seed)[0].items.all()) for seed in range(5)}
+        workouts = {
+            tuple(item.exercise_id for item in self.generate(seed=seed).template.items.all()) for seed in range(5)
+        }
         self.assertGreater(len(workouts), 1)
 
     def test_timed_exercises_get_seconds_and_the_rest_get_reps(self):
-        template, _ = self.generate(targets=['abs'], equipment=['none'], count=10)
+        template, _, _ = self.generate(targets=['abs'], equipment=['none'], count=10)
         for item in template.items.select_related('exercise'):
             expected = services.DEFAULT_TARGET_SECONDS if item.exercise.tracking == 'time' else 10
             self.assertEqual(item.target_reps, expected, item.exercise.name)
 
     def test_steady_cardio_is_one_set_of_the_chosen_minutes_and_intervals_are_short_sets(self):
-        template, _ = services.generate_template(
+        template, _, _ = services.generate_template(
             self.user,
             'Cardio',
             ['cardiovascular system'],
@@ -126,8 +128,13 @@ class GenerateTemplateServiceTests(WorkoutTestBase):
         self.assertTrue(all(t == (3, services.DEFAULT_TARGET_SECONDS) for t in intervals))
 
     def test_fewer_matches_than_asked_gives_what_there_is(self):
-        _, count = self.generate(targets=['abductors'], equipment=['none'], count=10)
+        _, count, _ = self.generate(targets=['abductors'], equipment=['none'], count=10)
         self.assertLess(count, 10)
+
+    def test_muscles_with_nothing_for_the_equipment_are_reported(self):
+        generated = self.generate(targets=['pectorals', 'abductors'], equipment=['cardio', 'dumbbells'], count=4)
+        self.assertEqual(generated.missing, ['abductors'])
+        self.assertTrue(all(item.exercise.target == 'pectorals' for item in generated.template.items.all()))
 
     def test_no_matches_is_an_error_and_creates_nothing(self):
         with self.assertRaises(services.WorkoutError):
@@ -141,8 +148,8 @@ class GenerateTemplateServiceTests(WorkoutTestBase):
             self.generate()
 
     def test_a_name_already_used_gets_a_number(self):
-        first, _ = self.generate()
-        second, _ = self.generate()
+        first, _, _ = self.generate()
+        second, _, _ = self.generate()
         self.assertEqual((first.name, second.name), ('Generated', 'Generated (2)'))
 
 
@@ -174,6 +181,19 @@ class GenerateTemplatePageTests(WorkoutTestBase):
         self.assertEqual(set(form.errors), {'name', 'targets', 'equipment', 'count', 'sets', 'reps', 'cardio_minutes'})
         self.assertFalse(WorkoutTemplate.objects.filter(owner=self.user).exists())
 
+    def test_more_muscles_than_exercises_is_refused(self):
+        # PR review: with 8 muscles and 3 exercises, the last 5 muscles were silently left out.
+        targets = ['pectorals', 'lats', 'quads', 'glutes', 'biceps', 'triceps', 'delts', 'abs']
+        data = {'name': 'Everything', 'targets': targets, 'equipment': ['dumbbells'], 'count': 3, 'sets': 3}
+        response = self.client.post(self.url, {**data, 'reps': 10, 'cardio_minutes': 20})
+        self.assertContains(response, 'You picked 8 muscles but only 3 exercises')
+        self.assertFalse(WorkoutTemplate.objects.filter(owner=self.user).exists())
+
+    def test_the_message_names_muscles_that_got_nothing(self):
+        data = {'name': 'Mixed', 'targets': ['pectorals', 'abductors'], 'equipment': ['dumbbells'], 'count': 4}
+        response = self.client.post(self.url, {**data, 'sets': 3, 'reps': 10, 'cardio_minutes': 20}, follow=True)
+        self.assertContains(response, 'Nothing for abductors with that equipment')
+
     def test_no_matches_is_shown_on_the_form(self):
         data = {'name': 'Hips', 'targets': ['abductors'], 'equipment': ['cardio'], 'count': 3}
         response = self.client.post(self.url, {**data, 'sets': 3, 'reps': 10, 'cardio_minutes': 20})
@@ -186,7 +206,7 @@ class CorrectedEquipmentTests(WorkoutTestBase):
         for source_id in ('3666', '0798', '2331'):
             self.assertEqual(Exercise.objects.get(source_id=source_id).equipment, 'cardio')
         self.assertEqual(Exercise.objects.get(source_id='0577').equipment, 'machines')  # a chest press stays a machine
-        template, _ = services.generate_template(
+        template, _, _ = services.generate_template(
             self.user, 'Cardio', ['cardiovascular system'], ['cardio'], 10, 3, 10, rng=random.Random(1)
         )
         names = {item.exercise.name for item in template.items.select_related('exercise')}
@@ -201,7 +221,7 @@ class CorrectedEquipmentTests(WorkoutTestBase):
 
     def test_no_equipment_templates_never_get_them(self):
         for seed in range(5):
-            template, _ = services.generate_template(
+            template, _, _ = services.generate_template(
                 self.user,
                 f'Home {seed}',
                 ['biceps', 'upper back', 'hamstrings'],

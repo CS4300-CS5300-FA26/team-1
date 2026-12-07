@@ -9,6 +9,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from typing import NamedTuple
 
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Max, Q, Value, When
@@ -390,6 +391,12 @@ def target_choices():
     return [(target, TARGET_LABELS.get(target, target.capitalize())) for target in targets]
 
 
+class Generated(NamedTuple):
+    template: WorkoutTemplate
+    exercises: int
+    missing: list[str]  # chosen muscles with no exercise for the chosen equipment
+
+
 def generate_template(
     user, name, targets, equipment, count, sets, reps, cardio_minutes=DEFAULT_CARDIO_MINUTES, rng=None
 ):
@@ -444,7 +451,8 @@ def generate_template(
             )
             for position, exercise in enumerate(chosen)
         )
-    return template, len(chosen)
+    covered = {exercise.target for exercise in chosen}
+    return Generated(template, len(chosen), [target for target in targets if target not in covered])
 
 
 def _generated_target(exercise, sets, reps, cardio_minutes):

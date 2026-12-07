@@ -22,7 +22,12 @@ Feature: Exercise catalog, generated templates and swaps (ADR-023)
     When I swap that exercise for Push-Up
     Then the workout holds Push-Up instead, with fresh sets to tick off
 
-  Scenario: The weekly plan changes from week to week
+  Scenario: The weekly plan keeps exercises for a block, then changes them
     Given I am a lifter with dumbbells and a barbell
-    When the plan generator builds two weeks in a row
+    When the plan generator builds the last week of one block and the first of the next
     Then the second week uses different exercises from the catalog
+
+  Scenario: Level up still works within a block
+    Given I am a lifter with dumbbells and a barbell
+    When the plan generator builds two weeks in the same block
+    Then both weeks prescribe the same exercises

@@ -120,7 +120,7 @@ class GeneratorEquipmentTests(SimpleTestCase):
             for required, name in options
             if required == 'none'
         }
-        for week in range(6):
+        for week in range(0, 6 * generator.ROTATION_WEEKS, generator.ROTATION_WEEKS):
             names = exercise_names(generate_plan(make_profile(equipment=['dumbbells', 'machines']), week=week))
             self.assertFalse(set(names) & bodyweight, week)
 
@@ -151,22 +151,31 @@ class GeneratorEquipmentTests(SimpleTestCase):
 
 
 class GeneratorRotationTests(SimpleTestCase):
-    """ADR-023: the rule-based plan rotates each movement through the exercises that fit the user's equipment."""
+    """ADR-023: the rule-based plan rotates each movement through the exercises that fit the user's equipment, one
+    exercise per block of ROTATION_WEEKS weeks so "Level up" can compare a week with the one before."""
 
     def test_the_same_week_gives_the_same_plan(self):
         profile = make_profile(equipment=['dumbbells', 'barbell'])
         self.assertEqual(generate_plan(profile, week=7), generate_plan(profile, week=7))
 
-    def test_consecutive_weeks_give_different_exercises(self):
+    def test_weeks_in_a_block_keep_their_exercises(self):
         profile = make_profile(equipment=['dumbbells', 'barbell'])
-        this_week = exercise_names(generate_plan(profile, week=7))
-        next_week = exercise_names(generate_plan(profile, week=8))
-        self.assertNotEqual(this_week, next_week)
+        first = generator.ROTATION_WEEKS * 5
+        block = [exercise_names(generate_plan(profile, week=first + n)) for n in range(generator.ROTATION_WEEKS)]
+        self.assertTrue(all(names == block[0] for names in block))
+
+    def test_the_next_block_gives_different_exercises(self):
+        profile = make_profile(equipment=['dumbbells', 'barbell'])
+        last_of_block = generator.ROTATION_WEEKS * 6 - 1
+        self.assertNotEqual(
+            exercise_names(generate_plan(profile, week=last_of_block)),
+            exercise_names(generate_plan(profile, week=last_of_block + 1)),
+        )
 
     def test_every_fitting_exercise_takes_a_turn(self):
         profile = make_profile(equipment=['dumbbells'])
         seen = set()
-        for week in range(10):
+        for week in range(0, 10 * generator.ROTATION_WEEKS, generator.ROTATION_WEEKS):
             seen.update(exercise_names(generate_plan(profile, week=week)))
         self.assertTrue({'Dumbbell Goblet Squat', 'Dumbbell Squat'} <= seen)
         self.assertTrue({'Dumbbell Bench Press', 'Dumbbell Incline Bench Press'} <= seen)
@@ -177,7 +186,7 @@ class GeneratorRotationTests(SimpleTestCase):
 
     def test_core_holds_are_timed_and_counted_core_moves_are_reps(self):
         reps = {}
-        for week in range(4):
+        for week in range(0, 4 * generator.ROTATION_WEEKS, generator.ROTATION_WEEKS):
             for day in training_days(generate_plan(make_profile(equipment=['none']), week=week)):
                 for exercise in day['exercises']:
                     reps[exercise['name']] = exercise['reps']
@@ -339,7 +348,8 @@ class ThisWeekViewTests(PlanTestBase):
         days = response.context['days']
         self.assertEqual(len(days), 7)
         self.assertEqual(len([d for d in days if d['exercises']]), 4)  # intermediate
-        self.assertContains(response, 'Dumbbell Bench Press')
+        # Whichever dumbbell press this week's block rotates to (ADR-023), so the test doesn't depend on the date.
+        self.assertRegex(response.content.decode(), r'Dumbbell (Incline )?Bench Press')
         self.assertContains(response, 'Sets</th>')
         self.assertContains(response, 'Reps</th>')
         self.assertContains(response, 'Rest day')
@@ -401,7 +411,8 @@ class ThisWeekViewTests(PlanTestBase):
             self.client.get(reverse('this_week'))
         response = self.client.get(reverse('this_week'))
         self.assertNotContains(response, 'starter plan')
-        self.assertContains(response, 'Dumbbell Bench Press')
+        # Whichever dumbbell press this week's block rotates to (ADR-023), so the test doesn't depend on the date.
+        self.assertRegex(response.content.decode(), r'Dumbbell (Incline )?Bench Press')
 
 
 class NutritionViewTests(PlanTestBase):

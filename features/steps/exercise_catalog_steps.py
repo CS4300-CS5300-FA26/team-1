@@ -1,6 +1,5 @@
 """Step definitions for features/exercise_catalog.feature (ADR-023). Step wording is unique to this feature."""
 
-from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -9,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 
 from core.models import UserProfile
-from plans.generator import generate_plan, week_number
+from plans.generator import ROTATION_WEEKS, generate_plan
 from workouts import services
 from workouts.models import Exercise, TemplateExercise, WorkoutTemplate
 
@@ -147,10 +146,24 @@ def step_equipment(context):
     )
 
 
-@when('the plan generator builds two weeks in a row')
-def step_two_weeks(context):
-    monday = date(2026, 12, 7)
-    context.weeks = [generate_plan(context.profile, week=week_number(monday + timedelta(days=7 * n))) for n in range(2)]
+def _weeks(context, first):
+    context.weeks = [generate_plan(context.profile, week=first + n) for n in range(2)]
+
+
+@when('the plan generator builds the last week of one block and the first of the next')
+def step_across_blocks(context):
+    _weeks(context, ROTATION_WEEKS * 10 - 1)
+
+
+@when('the plan generator builds two weeks in the same block')
+def step_same_block(context):
+    _weeks(context, ROTATION_WEEKS * 10)
+
+
+@then('both weeks prescribe the same exercises')
+def step_same(context):
+    first, second = ([e['name'] for day in plan['days'] for e in day['exercises']] for plan in context.weeks)
+    context.test.assertEqual(first, second)
 
 
 @then('the second week uses different exercises from the catalog')
