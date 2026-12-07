@@ -39,6 +39,14 @@ WEIGHT_STEP_LB = Decimal('5')
 
 
 def is_steady_cardio(exercise):
+    """A run, a ride, a session on a cardio machine: one long set, not short timed sets.
+
+    Catalog exercises are listed by id (the catalog also holds interval moves such as burpees). A user's own exercise
+    counts when it is a timed Cardio exercise ("Swimming", "Rowing machine"), the usual case; its target can still be
+    changed to short sets (PR review).
+    """
+    if exercise.owner_id is not None:
+        return exercise.category == 'cardio' and exercise.tracking == 'time'
     return exercise.source_id in STEADY_CARDIO_IDS
 
 

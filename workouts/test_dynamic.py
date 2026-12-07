@@ -244,6 +244,28 @@ class CardioDefaultsTests(WorkoutTestBase):
         entry = services.add_exercise(session, catalog('Run'))
         self.assertEqual([s.seconds for s in entry.sets.all()], [services.DEFAULT_CARDIO_MINUTES * 60])
 
+    def test_your_own_timed_cardio_starts_as_one_long_set(self):
+        # PR review: a custom "Swimming" got 3 x 30 seconds.
+        swim = Exercise.objects.create(owner=self.user, name='Swimming', category='cardio', tracking='time')
+        template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
+        item = services.add_template_item(template, swim)
+        self.assertEqual((item.target_sets, item.target_reps), (1, services.DEFAULT_CARDIO_MINUTES * 60))
+        session, _ = self.start()
+        entry = services.add_exercise(session, swim)
+        self.assertEqual([s.seconds for s in entry.sets.all()], [services.DEFAULT_CARDIO_MINUTES * 60])
+        plank = services.add_template_item(template, catalog('Power Point Plank'))
+        services.swap_template_item(plank, swim)
+        self.assertEqual((plank.target_sets, plank.target_reps), (1, services.DEFAULT_CARDIO_MINUTES * 60))
+
+    def test_your_own_untimed_or_non_cardio_exercises_keep_the_usual_defaults(self):
+        jacks = Exercise.objects.create(owner=self.user, name='Star Jumps', category='cardio', tracking='reps')
+        hold = Exercise.objects.create(owner=self.user, name='Wall Sit', category='legs', tracking='time')
+        template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
+        self.assertEqual(services.add_template_item(template, jacks).target_reps, services.DEFAULT_TARGET_REPS)
+        item = services.add_template_item(template, hold)
+        self.assertEqual((item.target_sets, item.target_reps), (3, services.DEFAULT_TARGET_SECONDS))
+        self.assertFalse(services.is_steady_cardio(catalog('Burpee')))
+
     def test_a_set_added_after_deleting_them_all_keeps_the_cardio_default(self):
         # PR review: with no set left to copy, Add set gave a run 30 seconds.
         session, _ = self.start()
