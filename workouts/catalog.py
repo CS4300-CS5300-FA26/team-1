@@ -79,7 +79,7 @@ TEMPLATES = [
     (
         'No-Equipment Full Body',
         'A full workout with just your bodyweight, at home or anywhere.',
-        [('3769', 3, 12), ('0662', 3, 10), ('3166', 3, 12), ('3013', 3, 15), ('1460', 3, 10), ('0464', 3, 30)],
+        [('3769', 3, 12), ('0662', 3, 10), ('3165', 3, 12), ('3013', 3, 15), ('1460', 3, 10), ('0464', 3, 30)],
     ),
     (
         'Resistance Band Workout',
@@ -176,11 +176,11 @@ def _apply(exercise, raw, where):
     exercise.source_id = entry['id']
     exercise.name = exercise_data.display_name(entry['name'])
     exercise.category = exercise_data.category(entry['body_part'])
-    exercise.equipment = exercise_data.equipment_class(entry['equipment'])
+    exercise.equipment = exercise_data.equipment_class(exercise_data.equipment_of(entry))
     exercise.tracking = exercise_data.tracking(entry)
     exercise.body_part = entry['body_part']
     exercise.target = entry['target']
-    exercise.equipment_detail = entry['equipment']
+    exercise.equipment_detail = exercise_data.equipment_of(entry)
     exercise.secondary_muscles = muscles
     exercise.steps = steps
     exercise.is_mobility = exercise_data.is_mobility(entry)

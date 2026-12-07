@@ -5,7 +5,8 @@ exercises from data/exercise_catalog.json can stand in for each one, and what eq
 key from core.models.EQUIPMENT_CHOICES). They are picked by hand: the catalog's own fields can't tell a squat from a
 squat jump or a stretch, and a plan has to be safe to follow.
 
-Every movement has at least one 'none' (bodyweight) option, so anyone can get a plan, and an exercise appears in
+Every movement has at least one 'none' (bodyweight) option whose steps need nothing but a towel or something sturdy to
+hold (no bar, handles or weights), so anyone can get a plan, and an exercise appears in
 one movement only, so an exercise name always says which movement it covers. `test_movements` checks both, and that
 every id is in the catalog file.
 """
@@ -75,8 +76,8 @@ POOLS: dict[str, list[tuple[str, str]]] = {
         ('dumbbells', '0293'),  # dumbbell bent over row
         ('bands', '3144'),  # resistance band seated straight back row
         ('bands', '0988'),  # band one arm standing low row
-        ('none', '3166'),  # bodyweight standing row
         ('none', '3165'),  # bodyweight standing row (with towel)
+        ('none', '3161'),  # bodyweight standing one arm row (with towel)
     ],
     'pulldown': [
         ('machines', '0150'),  # cable bar lateral pulldown
@@ -85,8 +86,8 @@ POOLS: dict[str, list[tuple[str, str]]] = {
         ('dumbbells', '0375'),  # dumbbell pullover
         ('bands', '0974'),  # band close-grip pulldown
         ('bands', '1013'),  # band underhand pulldown
-        ('none', '3168'),  # bodyweight squatting row
-        ('none', '3158'),  # bodyweight standing close-grip row
+        ('none', '3168'),  # bodyweight squatting row (holding a sturdy object)
+        ('none', '3167'),  # bodyweight squatting row (with towel)
     ],
     'lunge': [
         ('dumbbells', '0336'),  # dumbbell lunge
@@ -122,7 +123,6 @@ POOLS: dict[str, list[tuple[str, str]]] = {
         ('bands', '0968'),  # band alternating biceps curl
         ('bands', '3123'),  # resistance band seated biceps curl
         ('none', '1769'),  # bodyweight side lying biceps curl
-        ('none', '1770'),  # biceps leg concentration curl
     ],
     'core': [
         ('machines', '0175'),  # cable kneeling crunch

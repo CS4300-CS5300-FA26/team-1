@@ -55,6 +55,19 @@ CATEGORY_OF_BODY_PART = {
 # Entries that are stretches or mobility drills, not strength or cardio work. They stay in the library (with their
 # steps) but generated templates, swaps and the weekly plan leave them out.
 MOBILITY_PATTERN = re.compile(r'\b(stretch|pose|sequence)\b', re.IGNORECASE)
+# Entries the dataset lists as "body weight" whose own steps need equipment (PR review), corrected here so no-equipment
+# plans and templates never prescribe them. Found by searching the bodyweight entries' steps for equipment words.
+EQUIPMENT_FIXES = {
+    '0497': 'smith machine',  # inverted row v. 2: "a bar ... on a Smith machine"
+    '0628': 'resistance band',  # monster walk: "a resistance band around your ankles"
+    '1766': 'leverage machine',  # self assisted inverse leg curl: "on a leg curl machine"
+    '1770': 'dumbbell',  # biceps leg concentration curl: "hold a dumbbell"
+    '2400': 'cable',  # inverse leg curl (on pull-up cable machine)
+    '3156': 'dumbbell',  # bodyweight standing close-grip one arm row: "hold a dumbbell"
+    '3162': 'dumbbell',  # bodyweight standing one arm row: "hold a dumbbell"
+    '3193': 'leverage machine',  # glute-ham raise: "the glute-ham raise machine"
+}
+
 # Steady-state cardio, done once for minutes (a run, a ride), unlike the catalog's interval moves (burpees, jumps),
 # which are done in short timed sets. Picked by hand: the names don't say which is which ("wheel run" is an ab move).
 STEADY_CARDIO_IDS = frozenset(
@@ -104,6 +117,11 @@ def display_name(raw: str) -> str:
     return ' '.join(words)
 
 
+def equipment_of(entry: Entry) -> str:
+    """The equipment an entry really needs: the file's value, or its correction in EQUIPMENT_FIXES."""
+    return EQUIPMENT_FIXES.get(entry['id'], entry['equipment'])
+
+
 def equipment_class(equipment: str) -> str:
     return EQUIPMENT_CLASS.get(equipment, OTHER_EQUIPMENT)
 
@@ -116,7 +134,7 @@ def tracking(entry: Entry) -> str:
     """How a set of this exercise is recorded: 'time' (holds, cardio, stretches), 'reps' or 'weight_reps'."""
     if entry['body_part'] == 'cardio' or _HOLD_PATTERN.search(entry['name']) or is_mobility(entry):
         return 'time'
-    if entry['equipment'] in _REPS_ONLY_EQUIPMENT:
+    if equipment_of(entry) in _REPS_ONLY_EQUIPMENT:
         return 'reps'
     return 'weight_reps'
 

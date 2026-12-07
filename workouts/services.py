@@ -224,10 +224,10 @@ def _add_set(entry):
     last = existing[-1] if existing else None
     position = (last.position + 1) if last else 0
     values = {'weight': last.weight, 'reps': last.reps, 'seconds': last.seconds} if last else {}
-    if not values and entry.exercise.tracking == 'time':
-        values = {'seconds': DEFAULT_TARGET_SECONDS}
-    elif not values:
-        values = {'reps': DEFAULT_TARGET_REPS}
+    if not values:
+        # The exercise's own default: a fresh steady cardio set is 20 minutes, not 30 seconds (PR review).
+        amount = default_target(entry.exercise)[1]
+        values = {'seconds': amount} if entry.exercise.tracking == 'time' else {'reps': amount}
     complete = not entry.session.is_active and bool(values.get('reps') or values.get('seconds'))
     return ExerciseSet.objects.create(entry=entry, position=position, completed=complete, **values)
 

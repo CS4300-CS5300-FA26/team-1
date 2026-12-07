@@ -8,7 +8,7 @@ from django.test import SimpleTestCase
 from django.urls import reverse
 
 from . import services
-from .exercise_data import entries, is_mobility
+from .exercise_data import EQUIPMENT_FIXES, entries, equipment_class, equipment_of, is_mobility
 from .models import Exercise, ExerciseSet, TemplateExercise, WorkoutTemplate
 from .movements import POOLS, options
 from .test_services import catalog, log_workout
@@ -26,6 +26,20 @@ class MovementPoolTests(SimpleTestCase):
     def test_every_movement_has_a_bodyweight_option(self):
         for movement, pool in POOLS.items():
             self.assertIn('none', {required for required, _ in pool}, movement)
+
+    def test_bodyweight_options_really_need_no_equipment(self):
+        # PR review: the dataset lists some exercises as "body weight" whose steps need a dumbbell or a machine.
+        for movement, pool in POOLS.items():
+            for required, source_id in pool:
+                if required == 'none':
+                    with self.subTest(movement=movement, id=source_id):
+                        self.assertEqual(equipment_of(entries()[source_id]), 'body weight')
+
+    def test_mislabelled_bodyweight_entries_are_corrected(self):
+        for source_id in EQUIPMENT_FIXES:
+            with self.subTest(id=source_id):
+                self.assertEqual(entries()[source_id]['equipment'], 'body weight')
+                self.assertNotEqual(equipment_class(equipment_of(entries()[source_id])), 'none')
 
     def test_an_exercise_is_in_one_pool_only(self):
         ids = [source_id for pool in POOLS.values() for _, source_id in pool]
@@ -150,6 +164,30 @@ class GenerateTemplatePageTests(WorkoutTestBase):
         self.assertContains(response, 'No exercises match those muscles')
 
 
+class CorrectedEquipmentTests(WorkoutTestBase):
+    def test_corrected_entries_are_stored_with_their_real_equipment(self):
+        curl = Exercise.objects.get(source_id='1770')
+        self.assertEqual(
+            (curl.equipment, curl.equipment_detail, curl.tracking), ('dumbbells', 'dumbbell', 'weight_reps')
+        )
+        self.assertEqual(Exercise.objects.get(source_id='3193').equipment, 'machines')
+
+    def test_no_equipment_templates_never_get_them(self):
+        for seed in range(5):
+            template, _ = services.generate_template(
+                self.user,
+                f'Home {seed}',
+                ['biceps', 'upper back', 'hamstrings'],
+                ['none'],
+                10,
+                3,
+                10,
+                rng=random.Random(seed),
+            )
+            ids = {item.exercise.source_id for item in template.items.select_related('exercise')}
+            self.assertFalse(ids & set(EQUIPMENT_FIXES), seed)
+
+
 class CardioDefaultsTests(WorkoutTestBase):
     def test_adding_steady_cardio_by_hand_starts_at_one_long_set(self):
         template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
@@ -158,6 +196,16 @@ class CardioDefaultsTests(WorkoutTestBase):
         session, _ = self.start()
         entry = services.add_exercise(session, catalog('Run'))
         self.assertEqual([s.seconds for s in entry.sets.all()], [services.DEFAULT_CARDIO_MINUTES * 60])
+
+    def test_a_set_added_after_deleting_them_all_keeps_the_cardio_default(self):
+        # PR review: with no set left to copy, Add set gave a run 30 seconds.
+        session, _ = self.start()
+        entry = services.add_exercise(session, catalog('Run'))
+        entry.sets.all().delete()
+        self.assertEqual(services.add_set(entry).seconds, services.DEFAULT_CARDIO_MINUTES * 60)
+        plank = services.add_exercise(session, catalog('Power Point Plank'))
+        plank.sets.all().delete()
+        self.assertEqual(services.add_set(plank).seconds, services.DEFAULT_TARGET_SECONDS)
 
     def test_swapping_a_lift_for_steady_cardio_resets_the_target_to_minutes(self):
         template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
