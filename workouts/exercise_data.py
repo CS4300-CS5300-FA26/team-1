@@ -126,6 +126,15 @@ def equipment_class(equipment: str) -> str:
     return EQUIPMENT_CLASS.get(equipment, OTHER_EQUIPMENT)
 
 
+def equipment_class_of(entry: Entry) -> str:
+    """The onboarding equipment key an entry needs. Cardio on a machine (an incline treadmill, a stationary bike,
+    listed as "leverage machine") counts as cardio equipment, which is what someone who has one ticks (PR review)."""
+    found = equipment_class(equipment_of(entry))
+    if entry['body_part'] == 'cardio' and found == 'machines':
+        return 'cardio'
+    return found
+
+
 def category(body_part: str) -> str:
     return CATEGORY_OF_BODY_PART.get(body_part, 'full_body')
 

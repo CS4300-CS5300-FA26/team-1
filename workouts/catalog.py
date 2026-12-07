@@ -176,7 +176,7 @@ def _apply(exercise, raw, where):
     exercise.source_id = entry['id']
     exercise.name = exercise_data.display_name(entry['name'])
     exercise.category = exercise_data.category(entry['body_part'])
-    exercise.equipment = exercise_data.equipment_class(exercise_data.equipment_of(entry))
+    exercise.equipment = exercise_data.equipment_class_of(entry)
     exercise.tracking = exercise_data.tracking(entry)
     exercise.body_part = entry['body_part']
     exercise.target = entry['target']

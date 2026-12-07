@@ -28,8 +28,8 @@ POOLS: dict[str, list[tuple[str, str]]] = {
         ('none', '3769'),  # curtsey squat
     ],
     'hinge': [
+        # No conventional deadlift: endurance plans prescribe 15-20 reps, too many for one (PR review).
         ('barbell', '0085'),  # barbell romanian deadlift
-        ('barbell', '0032'),  # barbell deadlift
         ('barbell', '1409'),  # barbell glute bridge
         ('machines', '0578'),  # lever deadlift
         ('machines', '0573'),  # lever back extension

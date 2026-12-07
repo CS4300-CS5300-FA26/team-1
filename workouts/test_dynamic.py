@@ -41,6 +41,11 @@ class MovementPoolTests(SimpleTestCase):
                 self.assertEqual(entries()[source_id]['equipment'], 'body weight')
                 self.assertNotEqual(equipment_class(equipment_of(entries()[source_id])), 'none')
 
+    def test_no_conventional_deadlift_in_the_plan(self):
+        # PR review: endurance plans give every lift 15-20 reps, which doesn't suit a conventional deadlift.
+        pooled = {entries()[source_id]['name'] for pool in POOLS.values() for _, source_id in pool}
+        self.assertFalse({'barbell deadlift', 'trap bar deadlift', 'barbell sumo deadlift'} & pooled)
+
     def test_an_exercise_is_in_one_pool_only(self):
         ids = [source_id for pool in POOLS.values() for _, source_id in pool]
         self.assertEqual(len(ids), len(set(ids)))
@@ -176,6 +181,17 @@ class GenerateTemplatePageTests(WorkoutTestBase):
 
 
 class CorrectedEquipmentTests(WorkoutTestBase):
+    def test_cardio_machines_count_as_cardio_equipment(self):
+        # PR review: the incline treadmill and two bikes are "leverage machine" in the dataset.
+        for source_id in ('3666', '0798', '2331'):
+            self.assertEqual(Exercise.objects.get(source_id=source_id).equipment, 'cardio')
+        self.assertEqual(Exercise.objects.get(source_id='0577').equipment, 'machines')  # a chest press stays a machine
+        template, _ = services.generate_template(
+            self.user, 'Cardio', ['cardiovascular system'], ['cardio'], 10, 3, 10, rng=random.Random(1)
+        )
+        names = {item.exercise.name for item in template.items.select_related('exercise')}
+        self.assertIn('Walking on Incline Treadmill', names)
+
     def test_corrected_entries_are_stored_with_their_real_equipment(self):
         curl = Exercise.objects.get(source_id='1770')
         self.assertEqual(
