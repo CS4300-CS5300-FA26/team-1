@@ -231,7 +231,8 @@ class DashboardPageTests(TestCase):
             self.user,
             catalog('Barbell Bench Press'),
             [(Decimal('80'), 10, None, True)],
-            started_at=timezone.now() - timedelta(days=8),
+            # Exactly a week back is always last week; 8 days back was two weeks back on a Monday.
+            started_at=timezone.now() - timedelta(days=7),
         )
 
         response = self.client.get(reverse('dashboard'))

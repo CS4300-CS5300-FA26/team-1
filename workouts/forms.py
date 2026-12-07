@@ -226,6 +226,13 @@ class GenerateTemplateForm(forms.Form):
         initial=10,
         help_text='Timed exercises, like planks, start at 30 seconds instead.',
     )
+    cardio_minutes = forms.IntegerField(
+        label='Minutes for steady cardio',
+        min_value=5,
+        max_value=120,
+        initial=20,
+        help_text='Runs, rides and other steady cardio are one set of this many minutes.',
+    )
 
     def __init__(self, *args, target_choices, **kwargs):
         super().__init__(*args, **kwargs)

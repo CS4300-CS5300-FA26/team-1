@@ -55,6 +55,21 @@ CATEGORY_OF_BODY_PART = {
 # Entries that are stretches or mobility drills, not strength or cardio work. They stay in the library (with their
 # steps) but generated templates, swaps and the weekly plan leave them out.
 MOBILITY_PATTERN = re.compile(r'\b(stretch|pose|sequence)\b', re.IGNORECASE)
+# Steady-state cardio, done once for minutes (a run, a ride), unlike the catalog's interval moves (burpees, jumps),
+# which are done in short timed sets. Picked by hand: the names don't say which is which ("wheel run" is an ab move).
+STEADY_CARDIO_IDS = frozenset(
+    {
+        '0684',  # run (equipment)
+        '0685',  # run
+        '0798',  # stationary bike walk
+        '2138',  # stationary bike run v. 3
+        '2141',  # walk elliptical cross trainer
+        '2311',  # walking on stepmill
+        '2331',  # cycle cross trainer
+        '3656',  # short stride run
+        '3666',  # walking on incline treadmill
+    }
+)
 _HOLD_PATTERN = re.compile(r'\b(plank|hold|isometric)\b', re.IGNORECASE)
 _REPS_ONLY_EQUIPMENT = {'body weight', 'band', 'resistance band', 'stability ball', 'bosu ball', 'roller', 'rope'}
 _SMALL_WORDS = {'a', 'an', 'and', 'at', 'for', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'with', 'v.'}

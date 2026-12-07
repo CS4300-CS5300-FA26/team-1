@@ -76,6 +76,25 @@ class GenerateTemplateServiceTests(WorkoutTestBase):
             expected = services.DEFAULT_TARGET_SECONDS if item.exercise.tracking == 'time' else 10
             self.assertEqual(item.target_reps, expected, item.exercise.name)
 
+    def test_steady_cardio_is_one_set_of_the_chosen_minutes_and_intervals_are_short_sets(self):
+        template, _ = services.generate_template(
+            self.user,
+            'Cardio',
+            ['cardiovascular system'],
+            ['none', 'cardio'],
+            10,
+            3,
+            10,
+            cardio_minutes=25,
+            rng=random.Random(3),
+        )
+        targets = {item.exercise.name: (item.target_sets, item.target_reps) for item in template.items.all()}
+        self.assertIn('Run', targets)  # hand-picked, so always among the first
+        self.assertEqual(targets['Run'], (1, 25 * 60))
+        intervals = [t for name, t in targets.items() if not services.is_steady_cardio(catalog(name))]
+        self.assertTrue(intervals)
+        self.assertTrue(all(t == (3, services.DEFAULT_TARGET_SECONDS) for t in intervals))
+
     def test_fewer_matches_than_asked_gives_what_there_is(self):
         _, count = self.generate(targets=['abductors'], equipment=['none'], count=10)
         self.assertLess(count, 10)
@@ -112,7 +131,7 @@ class GenerateTemplatePageTests(WorkoutTestBase):
 
     def test_posting_creates_a_template_and_opens_it(self):
         data = {'name': 'Chest and back', 'targets': ['pectorals', 'upper back'], 'equipment': ['barbell']}
-        response = self.client.post(self.url, {**data, 'count': 4, 'sets': 4, 'reps': 8})
+        response = self.client.post(self.url, {**data, 'count': 4, 'sets': 4, 'reps': 8, 'cardio_minutes': 20})
         template = WorkoutTemplate.objects.get(owner=self.user)
         self.assertRedirects(response, reverse('workout_template', args=[template.pk]))
         self.assertEqual(template.items.count(), 4)
@@ -122,13 +141,29 @@ class GenerateTemplatePageTests(WorkoutTestBase):
         response = self.client.post(self.url, {'name': '', 'targets': ['gills'], 'equipment': [], 'count': 50})
         self.assertEqual(response.status_code, 200)
         form = response.context['form']
-        self.assertEqual(set(form.errors), {'name', 'targets', 'equipment', 'count', 'sets', 'reps'})
+        self.assertEqual(set(form.errors), {'name', 'targets', 'equipment', 'count', 'sets', 'reps', 'cardio_minutes'})
         self.assertFalse(WorkoutTemplate.objects.filter(owner=self.user).exists())
 
     def test_no_matches_is_shown_on_the_form(self):
         data = {'name': 'Hips', 'targets': ['abductors'], 'equipment': ['cardio'], 'count': 3}
-        response = self.client.post(self.url, {**data, 'sets': 3, 'reps': 10})
+        response = self.client.post(self.url, {**data, 'sets': 3, 'reps': 10, 'cardio_minutes': 20})
         self.assertContains(response, 'No exercises match those muscles')
+
+
+class CardioDefaultsTests(WorkoutTestBase):
+    def test_adding_steady_cardio_by_hand_starts_at_one_long_set(self):
+        template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
+        item = services.add_template_item(template, catalog('Walking on Incline Treadmill'))
+        self.assertEqual((item.target_sets, item.target_reps), (1, services.DEFAULT_CARDIO_MINUTES * 60))
+        session, _ = self.start()
+        entry = services.add_exercise(session, catalog('Run'))
+        self.assertEqual([s.seconds for s in entry.sets.all()], [services.DEFAULT_CARDIO_MINUTES * 60])
+
+    def test_swapping_a_lift_for_steady_cardio_resets_the_target_to_minutes(self):
+        template = WorkoutTemplate.objects.create(owner=self.user, name='Mine')
+        item = services.add_template_item(template, catalog('Push-Up'))
+        services.swap_template_item(item, catalog('Run'))
+        self.assertEqual(item.target_reps, services.DEFAULT_CARDIO_MINUTES * 60)
 
 
 class AlternativesTests(WorkoutTestBase):

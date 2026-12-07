@@ -14,6 +14,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Case, Max, Q, Value, When
 from django.utils import timezone
 
+from .exercise_data import STEADY_CARDIO_IDS
 from .models import (
     MAX_CUSTOM_EXERCISES,
     MAX_ENTRIES_PER_SESSION,
@@ -32,7 +33,21 @@ from .models import (
 DEFAULT_TARGET_SETS = 3
 DEFAULT_TARGET_REPS = 10
 DEFAULT_TARGET_SECONDS = 30
+DEFAULT_CARDIO_MINUTES = 20  # steady cardio (a run, a ride) is one long set, not 3 x 30 seconds (PR review)
 WEIGHT_STEP_LB = Decimal('5')
+
+
+def is_steady_cardio(exercise):
+    return exercise.source_id in STEADY_CARDIO_IDS
+
+
+def default_target(exercise, cardio_minutes=DEFAULT_CARDIO_MINUTES):
+    """The (sets, reps or seconds) an exercise starts at when nothing else says: 3 x 10, 3 x 30 s, or one cardio set."""
+    if is_steady_cardio(exercise):
+        return 1, cardio_minutes * 60
+    if exercise.tracking == 'time':
+        return DEFAULT_TARGET_SETS, DEFAULT_TARGET_SECONDS
+    return DEFAULT_TARGET_SETS, DEFAULT_TARGET_REPS
 
 
 class WorkoutError(Exception):
@@ -185,11 +200,12 @@ def _fill_sets(entry, target_sets, target_reps):
             for i, s in enumerate(previous[:MAX_SETS_PER_ENTRY])
         ]
     else:
-        count = min(target_sets or DEFAULT_TARGET_SETS, MAX_SETS_PER_ENTRY)
+        default_sets, default_amount = default_target(exercise)
+        count = min(target_sets or default_sets, MAX_SETS_PER_ENTRY)
         if exercise.tracking == 'time':
-            fields = {'seconds': target_reps or DEFAULT_TARGET_SECONDS}
+            fields = {'seconds': target_reps or default_amount}
         else:
-            fields = {'reps': target_reps or DEFAULT_TARGET_REPS}
+            fields = {'reps': target_reps or default_amount}
         sets = [ExerciseSet(entry=entry, position=i, completed=False, **fields) for i in range(count)]
     ExerciseSet.objects.bulk_create(sets)
 
@@ -258,9 +274,11 @@ def exercise_in_history(exercise):
     return SessionExercise.objects.filter(exercise=exercise).exists()
 
 
-def add_template_item(template, exercise, target_sets=DEFAULT_TARGET_SETS, target_reps=None):
+def add_template_item(template, exercise, target_sets=None, target_reps=None):
+    default_sets, default_amount = default_target(exercise)
+    target_sets = target_sets or default_sets
     if target_reps is None:
-        target_reps = DEFAULT_TARGET_SECONDS if exercise.tracking == 'time' else DEFAULT_TARGET_REPS
+        target_reps = default_amount
     with transaction.atomic():
         _lock(template)
         if template.items.count() >= MAX_TEMPLATE_ITEMS:
@@ -372,7 +390,9 @@ def target_choices():
     return [(target, TARGET_LABELS.get(target, target.capitalize())) for target in targets]
 
 
-def generate_template(user, name, targets, equipment, count, sets, reps, rng=None):
+def generate_template(
+    user, name, targets, equipment, count, sets, reps, cardio_minutes=DEFAULT_CARDIO_MINUTES, rng=None
+):
     """A new template of `count` catalog exercises for the chosen muscles, using only the chosen equipment.
 
     Exercises are spread evenly over the muscles, in the order given. For each muscle, the hand-picked exercises
@@ -420,12 +440,20 @@ def generate_template(user, name, targets, equipment, count, sets, reps, rng=Non
                 template=template,
                 exercise=exercise,
                 position=position,
-                target_sets=sets,
-                target_reps=DEFAULT_TARGET_SECONDS if exercise.tracking == 'time' else reps,
+                **_generated_target(exercise, sets, reps, cardio_minutes),
             )
             for position, exercise in enumerate(chosen)
         )
     return template, len(chosen)
+
+
+def _generated_target(exercise, sets, reps, cardio_minutes):
+    """Steady cardio: one set of the chosen minutes. Holds and interval moves: the sets asked for, of 30 seconds."""
+    if is_steady_cardio(exercise):
+        return {'target_sets': 1, 'target_reps': cardio_minutes * 60}
+    if exercise.tracking == 'time':
+        return {'target_sets': sets, 'target_reps': DEFAULT_TARGET_SECONDS}
+    return {'target_sets': sets, 'target_reps': reps}
 
 
 MAX_ALTERNATIVES = 24
@@ -446,7 +474,7 @@ def _target_for(exercise, current_tracking, current_target):
     """Keep a target when the new exercise is recorded the same way (reps vs time), else use the default."""
     if (exercise.tracking == 'time') == (current_tracking == 'time'):
         return current_target
-    return DEFAULT_TARGET_SECONDS if exercise.tracking == 'time' else DEFAULT_TARGET_REPS
+    return default_target(exercise)[1]
 
 
 def swap_template_item(item, exercise):

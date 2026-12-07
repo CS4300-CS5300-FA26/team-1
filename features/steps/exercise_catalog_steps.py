@@ -75,6 +75,7 @@ def step_generate(context, count):
             'count': count,
             'sets': 3,
             'reps': 10,
+            'cardio_minutes': 20,
         },
     )
 

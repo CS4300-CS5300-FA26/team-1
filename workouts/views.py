@@ -778,6 +778,7 @@ def template_generate(request):
                 count=data['count'],
                 sets=data['sets'],
                 reps=data['reps'],
+                cardio_minutes=data['cardio_minutes'],
             )
         except services.WorkoutError as error:
             form.add_error(None, str(error))
