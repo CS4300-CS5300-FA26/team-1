@@ -3,8 +3,13 @@ from typing import cast
 from django import forms
 from django.core.validators import MaxValueValidator
 
+from core.widgets import ChoiceCardCheckboxSelect
+
 from .models import (
+    EXERCISE_EQUIPMENT_CHOICES,
+    MAX_GENERATED_EXERCISES,
     MAX_TEMPLATE_SETS,
+    MIN_GENERATED_EXERCISES,
     REST_CHOICES,
     Exercise,
     ExerciseSet,
@@ -110,6 +115,8 @@ class SessionDetailsForm(forms.ModelForm):
 
 
 class ExerciseForm(forms.ModelForm):
+    name = forms.CharField(label='Exercise name', max_length=80)
+
     class Meta:
         model = Exercise
         fields = ['name', 'category', 'equipment', 'tracking']
@@ -189,3 +196,56 @@ class TemplateItemForm(forms.ModelForm):
 
 class SaveAsTemplateForm(forms.Form):
     name = forms.CharField(label='Template name', max_length=70)
+
+
+class GenerateTemplateForm(forms.Form):
+    """What to build a template from (ADR-023): muscles, the equipment to use, and how big a workout."""
+
+    name = forms.CharField(label='Template name', max_length=70, initial='My generated workout')
+    targets = forms.MultipleChoiceField(
+        label='Muscles to train',
+        help_text='Exercises are shared evenly between the muscles you pick.',
+        widget=ChoiceCardCheckboxSelect(attrs={'class': 'choice-cards--compact'}),
+    )
+    equipment = forms.MultipleChoiceField(
+        label='Equipment you can use',
+        choices=EXERCISE_EQUIPMENT_CHOICES,
+        widget=ChoiceCardCheckboxSelect(attrs={'class': 'choice-cards--compact'}),
+    )
+    count = forms.IntegerField(
+        label='Number of exercises',
+        min_value=MIN_GENERATED_EXERCISES,
+        max_value=MAX_GENERATED_EXERCISES,
+        initial=6,
+    )
+    sets = forms.IntegerField(label='Sets per exercise', min_value=1, max_value=MAX_TEMPLATE_SETS, initial=3)
+    reps = forms.IntegerField(
+        label='Reps per set',
+        min_value=1,
+        max_value=100,
+        initial=10,
+        help_text='Timed exercises, like planks, start at 30 seconds instead.',
+    )
+    cardio_minutes = forms.IntegerField(
+        label='Minutes for steady cardio',
+        min_value=5,
+        max_value=120,
+        initial=20,
+        help_text='Runs, rides and other steady cardio are one set of this many minutes.',
+    )
+
+    def __init__(self, *args, target_choices, **kwargs):
+        super().__init__(*args, **kwargs)
+        cast(forms.MultipleChoiceField, self.fields['targets']).choices = target_choices
+
+    def clean(self):
+        cleaned = super().clean() or self.cleaned_data
+        targets, count = cleaned.get('targets') or [], cleaned.get('count')
+        # Each muscle gets at least one exercise, so more muscles than exercises would leave some out (PR review).
+        if count and len(targets) > count:
+            self.add_error(
+                'targets',
+                f'You picked {len(targets)} muscles but only {count} exercises. '
+                'Pick fewer muscles or ask for more exercises.',
+            )
+        return cleaned

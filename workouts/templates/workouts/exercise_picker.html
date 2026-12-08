@@ -1,33 +1,34 @@
 {% extends "core/base.html" %}
-{% block title %}Add an exercise | {{ session.name }} | FitPro{% endblock %}
+{% block title %}Add an exercise | {{ back_label }}{% if page.number > 1 %} (page {{ page.number }}){% endif %} | FitPro{% endblock %}
 {% block body %}
 <div class="container stack">
-  <p class="eyebrow mb-0"><a href="{% url 'workout_session' session.pk %}{% if not session.is_active %}?edit=1{% endif %}">Back to {{ session.name }}</a></p>
+  <p class="eyebrow mb-0"><a href="{{ back_url }}">Back to {{ back_label }}</a></p>
   <div class="cluster cluster--between">
     <h1 class="mb-0">Add an exercise</h1>
-    <a class="btn btn--secondary btn--sm" href="{% url 'exercise_create' %}?session={{ session.pk }}">+ Create your own</a>
+    <a class="btn btn--secondary btn--sm" href="{% url 'exercise_create' %}{% if session %}?session={{ session.pk }}{% elif template %}?template={{ template.pk }}{% endif %}">+ Create your own</a>
   </div>
   {% include "workouts/_catalog_filters.html" %}
   {% if exercises %}
     <ul class="picker-list">
       {% for exercise in exercises %}
         <li>
-          <form method="post" action="{% url 'workout_add_exercise' session.pk %}">
+          <form method="post" action="{{ action }}">
             {% csrf_token %}
             <input type="hidden" name="exercise" value="{{ exercise.pk }}">
             <button type="submit" class="picker-item">
               <span class="picker-item__name">{{ exercise.name }}{% if exercise.owner_id %} <span class="badge">Yours</span>{% endif %}</span>
-              <span class="picker-item__meta">{{ exercise.get_category_display }} · {{ exercise.get_equipment_display }}</span>
+              <span class="picker-item__meta">{% include "workouts/_exercise_meta.html" %}</span>
               <span class="picker-item__add" aria-hidden="true">+</span>
             </button>
           </form>
         </li>
       {% endfor %}
     </ul>
+    {% include "workouts/_catalog_pages.html" %}
   {% else %}
     <div class="empty-state">
       <p>No exercises match{% if query %} “{{ query }}”{% endif %}. You can create it yourself.</p>
-      <a class="btn btn--primary" href="{% url 'exercise_create' %}?session={{ session.pk }}">Create an exercise</a>
+      <a class="btn btn--primary" href="{% url 'exercise_create' %}{% if session %}?session={{ session.pk }}{% elif template %}?template={{ template.pk }}{% endif %}">Create an exercise</a>
     </div>
   {% endif %}
 </div>

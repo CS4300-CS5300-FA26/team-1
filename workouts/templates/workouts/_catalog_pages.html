@@ -1,0 +1,8 @@
+{% comment %}Page links for a filtered exercise list; they keep the search and filters.{% endcomment %}
+{% if page.has_other_pages %}
+  <nav class="cluster cluster--between" aria-label="Exercise pages">
+    {% if page.has_previous %}<a class="btn btn--secondary" href="?page={{ page.previous_page_number }}{% if page_query %}&amp;{{ page_query }}{% endif %}">Previous<span class="visually-hidden"> page</span></a>{% else %}<span></span>{% endif %}
+    <span class="text-muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a class="btn btn--secondary" href="?page={{ page.next_page_number }}{% if page_query %}&amp;{{ page_query }}{% endif %}">Next<span class="visually-hidden"> page</span></a>{% else %}<span></span>{% endif %}
+  </nav>
+{% endif %}

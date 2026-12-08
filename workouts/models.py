@@ -1,17 +1,19 @@
 """Workout logging (story D-9): exercises, templates, and the sessions, exercises and sets a user logs.
 
-Built-in rows (the exercise catalog and the example templates) have no owner and are kept in step with
-workouts/catalog.py after every migrate. Everything a user creates or logs has an owner and is only ever shown to,
-or changed by, that user (see ADR-021).
+Built-in rows have no owner: the exercise catalog comes from data/exercise_catalog.json (ADR-023) and the example
+templates from workouts/catalog.py, and both are kept in step after every migrate. Everything a user creates or
+logs has an owner and is only ever shown to, or changed by, that user (see ADR-021).
 """
 
 from django.contrib.auth.models import User
 from django.db import models
-from django.db.models import F, Q
+from django.db.models import F, JSONField, Q, Value
 from django.db.models.functions import Lower
 from django.utils import timezone
 
 from core.models import EQUIPMENT_CHOICES
+
+from .exercise_data import OTHER_EQUIPMENT
 
 CATEGORY_CHOICES = [
     ('chest', 'Chest'),
@@ -37,10 +39,16 @@ DEFAULT_REST_SECONDS = 90
 # Caps that keep one account from filling the database (validated in services.py before writing).
 MAX_CUSTOM_EXERCISES = 200
 MAX_TEMPLATES = 50
+MIN_GENERATED_EXERCISES = 3
+MAX_GENERATED_EXERCISES = 10
 MAX_TEMPLATE_ITEMS = 30
 MAX_ENTRIES_PER_SESSION = 30
 MAX_SETS_PER_ENTRY = 20
 MAX_TEMPLATE_SETS = 10  # a template's target sets (the editor's limit too)
+
+
+# Onboarding's equipment keys plus 'other' (kettlebells, stability balls, ...), see exercise_data.EQUIPMENT_CLASS.
+EXERCISE_EQUIPMENT_CHOICES = [*EQUIPMENT_CHOICES, (OTHER_EQUIPMENT, 'Other equipment')]
 
 
 class VisibleToQuerySet(models.QuerySet):
@@ -49,26 +57,47 @@ class VisibleToQuerySet(models.QuerySet):
         return self.filter(Q(owner__isnull=True) | Q(owner=user))
 
 
+class ExerciseQuerySet(VisibleToQuerySet):
+    def visible_to(self, user):
+        """The current catalog plus the user's own exercises.
+
+        Catalog rows that left the file (is_active=False) stay in the table for the workouts that logged them, but
+        can't be picked again.
+        """
+        return self.filter(Q(owner__isnull=True, is_active=True) | Q(owner=user))
+
+
 class Exercise(models.Model):
     owner = models.ForeignKey(
         User, null=True, blank=True, on_delete=models.CASCADE, related_name='custom_exercises'
     )  # null: part of the built-in catalog
-    name = models.CharField(max_length=80)
-    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES)
-    equipment = models.CharField(max_length=20, choices=EQUIPMENT_CHOICES, default='none')
+    name = models.CharField(max_length=150)
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES)  # muscle group, for filtering
+    equipment = models.CharField(max_length=20, choices=EXERCISE_EQUIPMENT_CHOICES, default='none')
     tracking = models.CharField(max_length=20, choices=TRACKING_CHOICES, default='weight_reps')
     created_at = models.DateTimeField(auto_now_add=True)
 
-    objects = VisibleToQuerySet.as_manager()
+    # From the catalog file (ADR-023); empty for exercises users create. db_default keeps inserts from the previous
+    # release working while a deploy rolls out.
+    source_id = models.CharField(max_length=20, blank=True, default='', db_default='')  # the file's "id"
+    body_part = models.CharField(max_length=40, blank=True, default='', db_default='')
+    target = models.CharField(max_length=40, blank=True, default='', db_default='')  # the main muscle worked
+    equipment_detail = models.CharField(max_length=40, blank=True, default='', db_default='')  # e.g. "kettlebell"
+    secondary_muscles = models.JSONField(default=list, db_default=Value([], JSONField()))
+    steps = models.JSONField(default=list, db_default=Value([], JSONField()))
+    is_mobility = models.BooleanField(default=False, db_default=False)  # stretches: left out of generated workouts
+    is_active = models.BooleanField(default=True, db_default=True)  # False once a catalog row leaves the file
+
+    objects = ExerciseQuerySet.as_manager()
 
     class Meta:
         ordering = ['name']
         constraints = [
             models.UniqueConstraint(Lower('name'), F('owner'), name='unique_exercise_name_per_owner'),
-            models.UniqueConstraint(
-                Lower('name'), condition=Q(owner__isnull=True), name='unique_catalog_exercise_name'
-            ),
+            # The catalog has a few names twice (different variations), so built-ins are unique by id instead.
+            models.UniqueConstraint(fields=['source_id'], condition=~Q(source_id=''), name='unique_catalog_source_id'),
         ]
+        indexes = [models.Index(fields=['target'], name='exercise_target')]
 
     def __str__(self):
         return self.name

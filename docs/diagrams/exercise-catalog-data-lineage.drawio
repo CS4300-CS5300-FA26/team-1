@@ -1,0 +1,120 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="Exercise catalog data lineage" id="Exercise-catalog-data-lineage">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="700" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=14;fontStyle=1;fillColor=none;strokeColor=none;" value="Exercise catalog data lineage: where workouts and weekly plans get their exercises (ADR-023)" vertex="1">
+          <mxGeometry height="30" width="1100" x="30" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="h-src" parent="1" style="text;html=1;align=center;fontSize=12;fontStyle=1;fillColor=none;strokeColor=none;" value="Sources" vertex="1">
+          <mxGeometry height="20" width="260" x="30" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="h-load" parent="1" style="text;html=1;align=center;fontSize=12;fontStyle=1;fillColor=none;strokeColor=none;" value="Catalog (workouts app)" vertex="1">
+          <mxGeometry height="20" width="280" x="360" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="h-use" parent="1" style="text;html=1;align=center;fontSize=12;fontStyle=1;fillColor=none;strokeColor=none;" value="Plans, templates and logging" vertex="1">
+          <mxGeometry height="20" width="300" x="700" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="h-out" parent="1" style="text;html=1;align=center;fontSize=12;fontStyle=1;fillColor=none;strokeColor=none;" value="Consumers" vertex="1">
+          <mxGeometry height="20" width="270" x="1090" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="upstream" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;" value="Exercise dataset (MIT License)&lt;br&gt;names, muscles, equipment, steps&lt;br&gt;in 10 languages, images, videos" vertex="1">
+          <mxGeometry height="70" width="260" x="30" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="json" parent="1" style="shape=note;whiteSpace=wrap;html=1;size=14;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" value="workouts/data/exercise_catalog.json&lt;br&gt;1,324 exercises, English text only;&lt;br&gt;LICENSE-exercise-data.txt beside it" vertex="1">
+          <mxGeometry height="90" width="260" x="30" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="profile" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="Onboarding (core.UserProfile)&lt;br&gt;equipment, goal, experience level" vertex="1">
+          <mxGeometry height="60" width="260" x="30" y="330" as="geometry" />
+        </mxCell>
+        <mxCell id="openai" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;dashed=1;" value="OpenAI (AI trainer, ADR-014)&lt;br&gt;optional: off unless OPENAI_API_KEY&lt;br&gt;is set" vertex="1">
+          <mxGeometry height="70" width="260" x="30" y="440" as="geometry" />
+        </mxCell>
+        <mxCell id="data" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" value="exercise_data.py (no Django)&lt;br&gt;display names, equipment class,&lt;br&gt;muscle group, how a set is recorded;&lt;br&gt;EQUIPMENT_FIXES, STEADY_CARDIO_IDS" vertex="1">
+          <mxGeometry height="90" width="280" x="360" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="sync" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" value="catalog.py sync_catalog()&lt;br&gt;after every migrate, or&lt;br&gt;manage.py load_exercise_catalog" vertex="1">
+          <mxGeometry height="70" width="280" x="360" y="310" as="geometry" />
+        </mxCell>
+        <mxCell id="exdb" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;size=12;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;" value="PostgreSQL&lt;br&gt;Exercise (catalog rows by source_id,&lt;br&gt;retired ones kept), example&lt;br&gt;WorkoutTemplate + TemplateExercise" vertex="1">
+          <mxGeometry height="100" width="280" x="360" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="pools" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" value="movements.py (no Django)&lt;br&gt;hand-picked pools per movement&lt;br&gt;(squat, push, row, ...) with&lt;br&gt;the equipment each needs" vertex="1">
+          <mxGeometry height="80" width="280" x="360" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="generator" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" value="plans/generator.py + ai_trainer.py&lt;br&gt;split, days, macros; each movement&lt;br&gt;rotates through options() by week;&lt;br&gt;the AI picks from the same options" vertex="1">
+          <mxGeometry height="90" width="300" x="700" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="plandb" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;size=12;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;" value="PostgreSQL&lt;br&gt;WeeklyPlan (JSON; each exercise&lt;br&gt;has a name and exercise_id)" vertex="1">
+          <mxGeometry height="80" width="300" x="700" y="210" as="geometry" />
+        </mxCell>
+        <mxCell id="services" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" value="workouts/services.py&lt;br&gt;start today&#x27;s plan, generate_template,&lt;br&gt;alternatives + swap, add exercise or&lt;br&gt;set (defaults per exercise)" vertex="1">
+          <mxGeometry height="100" width="300" x="700" y="330" as="geometry" />
+        </mxCell>
+        <mxCell id="userdb" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;size=12;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;" value="PostgreSQL (per user)&lt;br&gt;WorkoutTemplate, TemplateExercise,&lt;br&gt;WorkoutSession, SessionExercise,&lt;br&gt;ExerciseSet" vertex="1">
+          <mxGeometry height="100" width="300" x="700" y="460" as="geometry" />
+        </mxCell>
+        <mxCell id="thisweek" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="This Week / Today&#x27;s Workout&lt;br&gt;(plans app): exercises, sets, reps,&lt;br&gt;&quot;Level up&quot; suggestions" vertex="1">
+          <mxGeometry height="70" width="270" x="1090" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="hub" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="Workouts pages (/workouts/)&lt;br&gt;hub, logger, templates, generate,&lt;br&gt;swap, library and exercise pages&lt;br&gt;(steps + licence notice)" vertex="1">
+          <mxGeometry height="100" width="270" x="1090" y="330" as="geometry" />
+        </mxCell>
+        <mxCell id="dash" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="Progress dashboard (stats.py)&lt;br&gt;volume, streak, personal bests" vertex="1">
+          <mxGeometry height="70" width="270" x="1090" y="470" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=11;fillColor=none;strokeColor=none;" value="&lt;b&gt;Legend&lt;/b&gt;&lt;br&gt;Green: code in this repository. Yellow note: a file in the repository. Purple cylinders: PostgreSQL tables.&lt;br&gt;Blue: pages and the profile. Dashed: optional external service. Nothing reaches the dataset&#x27;s site at runtime:&lt;br&gt;build_exercise_catalog is run by hand and its output is committed." vertex="1">
+          <mxGeometry height="70" width="1000" x="30" y="600" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" edge="1" parent="1" source="upstream" target="json" style="endArrow=block;html=1;fontSize=11;" value="build_exercise_catalog (by hand)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="json" target="data" style="endArrow=block;html=1;fontSize=11;" value="read">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="data" target="sync" style="endArrow=block;html=1;fontSize=11;" value="entries + derived fields">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="sync" target="exdb" style="endArrow=block;html=1;fontSize=11;" value="validated, one transaction">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="data" target="pools" style="endArrow=block;html=1;fontSize=11;" value="names">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="pools" target="generator" style="endArrow=block;html=1;fontSize=11;" value="options(movement, equipment)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" edge="1" parent="1" source="profile" target="generator" style="endArrow=block;html=1;fontSize=11;edgeStyle=orthogonalEdgeStyle;" value="equipment, goal, level">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" edge="1" parent="1" source="openai" target="generator" style="endArrow=block;html=1;fontSize=11;dashed=1;edgeStyle=orthogonalEdgeStyle;" value="chooses from the pools">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" edge="1" parent="1" source="generator" target="plandb" style="endArrow=block;html=1;fontSize=11;" value="once a week">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" edge="1" parent="1" source="plandb" target="services" style="endArrow=block;html=1;fontSize=11;" value="start today: by exercise_id">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" edge="1" parent="1" source="exdb" target="services" style="endArrow=block;html=1;fontSize=11;edgeStyle=orthogonalEdgeStyle;" value="visible_to(), alternatives">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" edge="1" parent="1" source="services" target="userdb" style="endArrow=block;html=1;fontSize=11;" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" edge="1" parent="1" source="plandb" target="thisweek" style="endArrow=block;html=1;fontSize=11;" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" edge="1" parent="1" source="userdb" target="hub" style="endArrow=block;html=1;fontSize=11;edgeStyle=orthogonalEdgeStyle;" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e15" edge="1" parent="1" source="userdb" target="dash" style="endArrow=block;html=1;fontSize=11;" value="logged sets">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

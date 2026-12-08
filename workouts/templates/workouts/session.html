@@ -42,14 +42,20 @@
       <div class="exercise-block__head">
         <div>
           <h2 class="exercise-block__title" id="entry-{{ entry.pk }}-title">{{ entry.exercise.name }}</h2>
-          <p class="text-muted text-sm mb-0">{{ entry.exercise.get_category_display }}{% if not editing %} · {{ block.done_sets }} set{{ block.done_sets|pluralize }}{% if block.volume %} · {{ block.volume|pounds }} lb{% endif %}{% endif %}</p>
+          <p class="text-muted text-sm mb-0">{% with exercise=entry.exercise %}{% include "workouts/_exercise_meta.html" %}{% endwith %}{% if not editing %} · {{ block.done_sets }} set{{ block.done_sets|pluralize }}{% if block.volume %} · {{ block.volume|pounds }} lb{% endif %}{% endif %}</p>
         </div>
+        <div class="cluster">
+        <a class="btn btn--ghost btn--sm" href="{% url 'exercise_detail' entry.exercise.pk %}">How to<span class="visually-hidden"> do {{ entry.exercise.name }}</span></a>
+        {% if session.is_active and not block.done_sets %}
+          <a class="btn btn--ghost btn--sm" href="{% url 'workout_swap_exercise' entry.pk %}">Swap<span class="visually-hidden"> {{ entry.exercise.name }}</span></a>
+        {% endif %}
         {% if editing %}
           <form method="post" action="{% url 'workout_remove_entry' entry.pk %}" data-confirm="Remove {{ entry.exercise.name }} and its sets from this workout?" data-confirm-label="Remove exercise">
             {% csrf_token %}
             <button type="submit" class="btn btn--ghost btn--sm">Remove<span class="visually-hidden"> {{ entry.exercise.name }}</span></button>
           </form>
         {% endif %}
+        </div>
       </div>
 
       {% if editing %}
@@ -66,7 +72,7 @@
                   <th scope="col">Reps</th>
                 {% endif %}
                 <th scope="col">Done</th>
-                {% if not session.is_active %}<th scope="col"><span class="visually-hidden">Remove</span></th>{% endif %}
+                <th scope="col"><span class="visually-hidden">Remove</span></th>
               </tr>
             </thead>
             <tbody>
@@ -91,14 +97,12 @@
                     </label>
                     <noscript><button type="submit" form="set-form-{{ row.set.pk }}" class="btn btn--secondary btn--sm">Save</button></noscript>
                   </td>
-                  {% if not session.is_active %}
-                    <td>
-                      <form method="post" action="{% url 'workout_delete_set' row.set.pk %}">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn--ghost btn--icon btn--sm" aria-label="Remove set {{ row.number }}">×</button>
-                      </form>
-                    </td>
-                  {% endif %}
+                  <td>
+                    <form method="post" action="{% url 'workout_delete_set' row.set.pk %}">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn--ghost btn--icon btn--sm" aria-label="Remove set {{ row.number }} of {{ entry.exercise.name }}">×</button>
+                    </form>
+                  </td>
                 </tr>
               {% endfor %}
             </tbody>

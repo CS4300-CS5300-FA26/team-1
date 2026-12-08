@@ -1,0 +1,29 @@
+{% extends "core/base.html" %}
+{% block title %}{{ exercise.name }} | Exercise library | FitPro{% endblock %}
+{% block body %}
+<div class="container stack">
+  <p class="eyebrow mb-0"><a href="{% url 'exercise_list' %}">Exercise library</a> / {{ exercise.name }}</p>
+  <section class="card card--wide stack" aria-labelledby="exercise-title">
+    <div class="cluster cluster--between">
+      <h1 class="card__title mb-0" id="exercise-title">{{ exercise.name }}</h1>
+      {% if exercise.owner_id %}<span class="badge">Yours</span>{% elif not exercise.is_active %}<span class="badge">No longer in the library</span>{% endif %}
+    </div>
+    <dl class="data-list">
+      {% if exercise.target %}<dt>Main muscle</dt><dd>{{ exercise.target|capfirst }}</dd>{% endif %}
+      {% if exercise.secondary_muscles %}<dt>Also works</dt><dd>{{ exercise.secondary_muscles|join:", "|capfirst }}</dd>{% endif %}
+      <dt>Muscle group</dt><dd>{{ exercise.get_category_display }}</dd>
+      <dt>Equipment</dt><dd>{% if exercise.equipment_detail %}{{ exercise.equipment_detail|capfirst }}{% else %}{{ exercise.get_equipment_display }}{% endif %}</dd>
+      <dt>Each set records</dt><dd>{{ exercise.get_tracking_display }}</dd>
+    </dl>
+  </section>
+  {% if exercise.steps %}
+    <section class="card card--wide stack" aria-labelledby="steps-heading">
+      <h2 id="steps-heading">How to do it</h2>
+      <ol class="steps-list">{% for step in exercise.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+      <p class="text-muted text-sm mb-0">{{ notice }}</p>
+    </section>
+  {% elif exercise.owner_id %}
+    <p><a href="{% url 'exercise_edit' exercise.pk %}">Edit this exercise</a></p>
+  {% endif %}
+</div>
+{% endblock %}

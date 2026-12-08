@@ -13,7 +13,8 @@ from django.utils import timezone
 from plans.generator import EXERCISES as PLAN_EXERCISES
 
 from . import services
-from .catalog import EXERCISES, TEMPLATES, sync_catalog
+from .catalog import TEMPLATES, CatalogError, read_catalog, sync_catalog
+from .exercise_data import entries
 from .models import (
     MAX_ENTRIES_PER_SESSION,
     MAX_SETS_PER_ENTRY,
@@ -25,7 +26,7 @@ from .models import (
     WorkoutSession,
     WorkoutTemplate,
 )
-from .templatetags.workouts import duration, get_item, pounds, set_text, weight
+from .templatetags.workouts import duration, pounds, set_text, weight
 
 PASSWORD = 'Lift-Heavy-2026!'
 
@@ -35,7 +36,7 @@ def make_user(username='lifter'):
 
 
 def catalog(name):
-    return Exercise.objects.get(owner__isnull=True, name=name)
+    return Exercise.objects.get(owner__isnull=True, is_active=True, name=name)
 
 
 def log_workout(user, exercise, sets, started_at=None, finished=True, name='Workout'):
@@ -56,14 +57,29 @@ def log_workout(user, exercise, sets, started_at=None, finished=True, name='Work
 
 
 class CatalogTests(TestCase):
+    """The catalog comes from data/exercise_catalog.json (ADR-023); sync_catalog() has already run after migrate."""
+
     def test_every_exercise_the_plan_can_prescribe_is_in_the_catalog(self):
         names = {name for options in PLAN_EXERCISES.values() for _, name in options}
-        in_catalog = set(Exercise.objects.filter(owner__isnull=True).values_list('name', flat=True))
+        in_catalog = set(Exercise.objects.filter(owner__isnull=True, is_active=True).values_list('name', flat=True))
         self.assertEqual(names - in_catalog, set())
 
-    def test_three_example_templates_with_their_exercises(self):
+    def test_every_entry_of_the_file_is_loaded_with_its_details(self):
+        self.assertEqual(Exercise.objects.filter(owner__isnull=True, is_active=True).count(), len(entries()))
+        squat = Exercise.objects.get(source_id='1760')
+        self.assertEqual(squat.name, 'Dumbbell Goblet Squat')
+        self.assertEqual(
+            (squat.category, squat.equipment, squat.tracking, squat.target, squat.equipment_detail),
+            ('legs', 'dumbbells', 'weight_reps', 'quads', 'dumbbell'),
+        )
+        self.assertTrue(squat.steps)
+        self.assertEqual(Exercise.objects.get(source_id='3665').tracking, 'time')  # power point plank
+        self.assertEqual(Exercise.objects.get(source_id='0662').tracking, 'reps')  # push-up
+        self.assertTrue(Exercise.objects.get(source_id='1511').is_mobility)  # hamstring stretch
+
+    def test_the_example_templates_with_their_exercises(self):
         examples = WorkoutTemplate.objects.filter(owner__isnull=True)
-        self.assertEqual(sorted(t.name for t in examples), ['Leg Day', 'Pull Day', 'Push Day'])
+        self.assertEqual(sorted(t.name for t in examples), sorted(name for name, _, _ in TEMPLATES))
         push = examples.get(name='Push Day')
         self.assertEqual([item.exercise.name for item in push.items.all()][0], 'Barbell Bench Press')
         self.assertEqual(push.items.count(), len(TEMPLATES[0][2]))
@@ -71,18 +87,57 @@ class CatalogTests(TestCase):
     def test_sync_is_idempotent(self):
         sync_catalog()
         sync_catalog()
-        self.assertEqual(Exercise.objects.filter(owner__isnull=True).count(), len(EXERCISES))
+        self.assertEqual(Exercise.objects.filter(owner__isnull=True).count(), len(entries()))
         self.assertEqual(WorkoutTemplate.objects.filter(owner__isnull=True).count(), len(TEMPLATES))
+
+    def test_rows_that_leave_the_file_are_retired_not_deleted(self):
+        user = make_user()
+        bench = catalog('Barbell Front Squat')  # in no example template
+        log_workout(user, bench, [(Decimal('135'), 5, None, True)])
+        data = read_catalog()
+        data['exercises'] = [e for e in data['exercises'] if e['id'] != bench.source_id]
+        with mock.patch('workouts.catalog.read_catalog', return_value=data):
+            result = sync_catalog()
+        bench.refresh_from_db()
+        self.assertFalse(bench.is_active)
+        self.assertEqual(result.deactivated, 1)
+        self.assertNotIn(bench, Exercise.objects.visible_to(user))
+        self.assertEqual(SessionExercise.objects.get(session__user=user).exercise, bench)
+        sync_catalog()  # back in the file: active again
+        bench.refresh_from_db()
+        self.assertTrue(bench.is_active)
+
+    def test_an_old_built_in_with_a_catalog_name_is_adopted_so_history_carries_over(self):
+        user = make_user()
+        old_squat = Exercise.objects.create(owner=None, name='Leg Press Machine Thing', category='legs')
+        old_bench = Exercise.objects.create(owner=None, name='Barbell Bench Press', category='chest')
+        Exercise.objects.filter(source_id='0025').delete()  # as if the catalog had never been loaded
+        log_workout(user, old_bench, [(Decimal('135'), 5, None, True)])
+        sync_catalog()
+        old_bench.refresh_from_db()
+        old_squat.refresh_from_db()
+        self.assertEqual((old_bench.source_id, old_bench.is_active, old_bench.target), ('0025', True, 'pectorals'))
+        self.assertFalse(old_squat.is_active)
+        self.assertEqual(services.last_performance(user, catalog('Barbell Bench Press'))[0].reps, 5)
+
+    def test_a_bad_file_changes_nothing(self):
+        before = Exercise.objects.filter(owner__isnull=True).count()
+        broken = {'exercises': [{**read_catalog()['exercises'][0], 'steps': []}]}
+        with mock.patch('workouts.catalog.read_catalog', return_value=broken), self.assertRaises(CatalogError):
+            sync_catalog()
+        self.assertEqual(Exercise.objects.filter(owner__isnull=True, is_active=True).count(), before)
 
     def test_names_are_unique_per_owner_ignoring_case(self):
         user = make_user()
         Exercise.objects.create(owner=user, name='Sled Push', category='legs')
         with self.assertRaises(IntegrityError), transaction.atomic():
             Exercise.objects.create(owner=user, name='sled push', category='legs')
-        with self.assertRaises(IntegrityError), transaction.atomic():
-            Exercise.objects.create(owner=None, name='plank', category='core')
         # Another user may use the same name.
         Exercise.objects.create(owner=make_user('other'), name='Sled Push', category='legs')
+
+    def test_catalog_ids_are_unique(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Exercise.objects.create(owner=None, name='Copy', category='core', source_id='0662')
 
     def test_visible_to_returns_built_ins_and_own_rows_only(self):
         alice, bob = make_user('alice'), make_user('bob')
@@ -91,7 +146,7 @@ class CatalogTests(TestCase):
         visible = Exercise.objects.visible_to(alice)
         self.assertIn(mine, visible)
         self.assertNotIn(theirs, visible)
-        self.assertIn(catalog('Plank'), visible)
+        self.assertIn(catalog('Power Point Plank'), visible)
 
 
 class SessionRuleTests(TestCase):
@@ -114,7 +169,7 @@ class SessionRuleTests(TestCase):
         template = WorkoutTemplate.objects.get(name='Leg Day')
         session, _ = services.start_session(self.user, template.name, template=template)
         entries = list(session.entries.all())
-        self.assertEqual([e.exercise.name for e in entries], [item[0] for item in TEMPLATES[2][2]])
+        self.assertEqual([e.exercise.source_id for e in entries], [item[0] for item in TEMPLATES[2][2]])
         squat = entries[0]
         self.assertEqual(squat.sets.count(), 4)
         self.assertTrue(all(s.reps == 8 and s.weight is None and not s.completed for s in squat.sets.all()))
@@ -154,7 +209,7 @@ class SessionRuleTests(TestCase):
     def test_finish_keeps_done_sets_only_and_drops_empty_exercises(self):
         session, _ = services.start_session(self.user, 'Mixed')
         bench = services.add_exercise(session, catalog('Barbell Bench Press'))
-        services.add_exercise(session, catalog('Plank'))
+        services.add_exercise(session, catalog('Power Point Plank'))
         first = bench.sets.first()
         first.weight, first.completed = Decimal('100'), True
         first.save()
@@ -200,7 +255,7 @@ class SessionRuleTests(TestCase):
         session = log_workout(self.user, catalog('Push-Up'), [(None, 15, None, True)])
         new = services.add_set(session.entries.get())
         self.assertTrue(new.completed)
-        entry = services.add_exercise(session, catalog('Crunch'))
+        entry = services.add_exercise(session, catalog('Crunch Floor'))
         self.assertTrue(all(not s.completed for s in entry.sets.all()))  # no history: targets only, to fill in
 
     def test_moving_a_workout_to_another_day_keeps_its_length(self):
@@ -242,7 +297,7 @@ class TemplateRuleTests(TestCase):
             services.check_can_create_template(self.user)
 
     def test_name_taken_includes_built_ins(self):
-        self.assertTrue(services.name_taken(Exercise, self.user, '  plank '))
+        self.assertTrue(services.name_taken(Exercise, self.user, '  push-up '))
         self.assertFalse(services.name_taken(Exercise, self.user, 'Zercher Squat'))
 
 
@@ -255,9 +310,9 @@ class CapLockTests(TestCase):
         entry = session.entries.get()
         template = WorkoutTemplate.objects.create(owner=user, name='Mine')
         with mock.patch.object(services, '_lock', wraps=services._lock) as lock:
-            services.add_exercise(session, catalog('Plank'))
+            services.add_exercise(session, catalog('Power Point Plank'))
             services.add_set(entry)
-            services.add_template_item(template, catalog('Plank'))
+            services.add_template_item(template, catalog('Power Point Plank'))
             with transaction.atomic():
                 services.check_can_create_exercise(user)
             services.copy_template(user, template)
@@ -339,13 +394,13 @@ class ProgressTests(TestCase):
         bench = catalog('Barbell Bench Press')
         sets = [(Decimal('50'), 12, None, True)] * 3 + [(Decimal('100'), 3, None, True)]
         log_workout(self.user, bench, sets, started_at=self.last_week)
-        squat = catalog('Barbell Back Squat')
+        squat = catalog('Barbell Full Squat')
         sets = [(Decimal('135'), 12, None, True)] * 2 + [(Decimal('185'), 12, None, True)]
         log_workout(self.user, squat, sets, started_at=self.last_week)
-        plan = self.plan('Barbell Bench Press', 3, '8-12') + self.plan('Barbell Back Squat', 3, '8-12')
+        plan = self.plan('Barbell Bench Press', 3, '8-12') + self.plan('Barbell Full Squat', 3, '8-12')
         tips = services.plan_progress(self.user, plan, self.week_start)
         self.assertEqual(tips['Barbell Bench Press'], 'You hit every rep last week at 50 lb. Try 55 lb.')
-        self.assertEqual(tips['Barbell Back Squat'], 'You hit every rep last week at 135 lb. Try 140 lb.')
+        self.assertEqual(tips['Barbell Full Squat'], 'You hit every rep last week at 135 lb. Try 140 lb.')
 
     def test_missing_reps_or_sets_earns_no_suggestion(self):
         bench = catalog('Barbell Bench Press')
@@ -361,17 +416,17 @@ class ProgressTests(TestCase):
 
     def test_bodyweight_and_timed_suggestions(self):
         log_workout(self.user, catalog('Push-Up'), [(None, 12, None, True)] * 3, started_at=self.last_week)
-        log_workout(self.user, catalog('Plank'), [(None, None, 45, True)] * 3, started_at=self.last_week)
-        log_workout(self.user, catalog('Brisk Walk or Jog'), [(None, None, 1800, True)], started_at=self.last_week)
+        log_workout(self.user, catalog('Power Point Plank'), [(None, None, 45, True)] * 3, started_at=self.last_week)
+        log_workout(self.user, catalog('Run'), [(None, None, 1800, True)], started_at=self.last_week)
         plan = (
             self.plan('Push-Up', 3, '8-12')
-            + self.plan('Plank', 3, '30-45 sec')
-            + self.plan('Brisk Walk or Jog', 1, '30 min')
+            + self.plan('Power Point Plank', 3, '30-45 sec')
+            + self.plan('Run', 1, '30 min')
         )
         tips = services.plan_progress(self.user, plan, self.week_start)
         self.assertEqual(tips['Push-Up'], 'You hit every rep last week. Try 14 reps a set.')
-        self.assertEqual(tips['Plank'], 'You held every set last week. Try 55 seconds.')
-        self.assertEqual(tips['Brisk Walk or Jog'], 'You finished every set last week. Try 32 minutes.')
+        self.assertEqual(tips['Power Point Plank'], 'You held every set last week. Try 55 seconds.')
+        self.assertEqual(tips['Run'], 'You finished every set last week. Try 32 minutes.')
 
     def test_only_last_weeks_finished_workouts_by_this_user_count(self):
         sets = [(Decimal('135'), 12, None, True)] * 3
@@ -407,7 +462,3 @@ class TemplateTagTests(TestCase):
         self.assertEqual(set_text(ExerciseSet(weight=Decimal('135'), reps=8)), '135 lb × 8')
         self.assertEqual(set_text(ExerciseSet(reps=12)), '12 reps')
         self.assertEqual(set_text(ExerciseSet(seconds=45)), '45 s')
-
-    def test_get_item(self):
-        self.assertEqual(get_item({'a': 1}, 'a'), 1)
-        self.assertEqual(get_item({}, 'b'), 'b')

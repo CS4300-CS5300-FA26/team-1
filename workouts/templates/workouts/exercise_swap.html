@@ -1,0 +1,34 @@
+{% extends "core/base.html" %}
+{% block title %}Swap {{ current.name }} | {{ back_label }} | FitPro{% endblock %}
+{% block body %}
+<div class="container stack">
+  <p class="eyebrow mb-0"><a href="{{ back_url }}">Back to {{ back_label }}</a></p>
+  <h1 class="mb-0">Swap {{ current.name }}</h1>
+  <p class="text-muted">{% if query %}Results from the whole library.{% elif current.target %}Other exercises for your {{ current.target }}, with the same equipment first.{% else %}Other {{ current.get_category_display|lower }} exercises.{% endif %} Pick one to use instead.</p>
+  <form method="get" class="search-bar" role="search" aria-label="Exercises">
+    <label class="visually-hidden" for="swap-search">Search the whole library</label>
+    <input class="form-input" type="search" id="swap-search" name="q" value="{{ query }}" placeholder="Search the whole library" autocomplete="off">
+    <button type="submit" class="btn btn--secondary">Search</button>
+  </form>
+  {% if exercises %}
+    <ul class="picker-list">
+      {% for exercise in exercises %}
+        <li>
+          <form method="post" action="{{ action }}">
+            {% csrf_token %}
+            <input type="hidden" name="exercise" value="{{ exercise.pk }}">
+            <button type="submit" class="picker-item">
+              <span class="picker-item__name">{{ exercise.name }}{% if exercise.owner_id %} <span class="badge">Yours</span>{% endif %}</span>
+              <span class="picker-item__meta">{% include "workouts/_exercise_meta.html" %}</span>
+              <span class="picker-item__add" aria-hidden="true">⇄</span>
+            </button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+    {% if page %}{% include "workouts/_catalog_pages.html" %}{% endif %}
+  {% else %}
+    <div class="empty-state"><p>No other exercises {% if query %}match “{{ query }}”{% else %}work that muscle{% endif %}. Try searching the whole library.</p></div>
+  {% endif %}
+</div>
+{% endblock %}
