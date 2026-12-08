@@ -29,6 +29,7 @@
         <label class="switch"><input type="checkbox" role="switch" data-setting="rest-sound" checked><span class="switch__track" aria-hidden="true"></span>Sound when rest ends</label>
       </div>
     {% endif %}
+    {% if music %}{% include "spotify/_workout_music.html" %}{% endif %}
   </section>
 
   {% if editing and not session.is_active %}

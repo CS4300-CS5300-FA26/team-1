@@ -1,7 +1,7 @@
 """Playlist search, start playback, and the workout music rules (story: a workout playlist starts with the session)."""
 
 from datetime import timedelta
-
+from django.urls import reverse
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -221,3 +221,39 @@ class StartWorkoutMusicTests(WorkoutMusicTestCase):
         self.link()
         music = services.start_workout_music(self.user, 'Push').as_dict()
         self.assertNotIn('stored-access', repr(music))
+class LoggerStartsMusicTests(WorkoutMusicTestCase):
+    """Starting a workout from the logger (/workouts/) plays music too, and shows the result on the logger."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user)
+
+    def start_empty(self):
+        return self.client.post(reverse('workout_start'), follow=True)
+
+    def test_starting_a_workout_plays_a_playlist_and_shows_it(self):
+        self.link()
+        response = self.start_empty()
+        self.assertEqual(len(self.spotify.plays()), 1)
+        self.assertContains(response, 'Now playing on Spotify')
+        self.assertContains(response, 'Beast Mode Workout')
+
+    def test_not_linked_starts_the_workout_and_offers_linking(self):
+        response = self.start_empty()
+        self.assertTrue(response.context['session'].is_active)
+        self.assertContains(response, 'Link Spotify for music')
+        self.assertEqual(self.spotify.requests, [])
+
+    def test_no_device_still_starts_the_workout(self):
+        self.link()
+        self.spotify.play_error = 'no_device'
+        response = self.start_empty()
+        self.assertTrue(response.context['session'].is_active)
+        self.assertContains(response, services.NO_ACTIVE_DEVICE)
+        self.assertContains(response, 'Open in Spotify')
+
+    def test_resuming_a_workout_in_progress_does_not_restart_the_music(self):
+        self.link()
+        self.start_empty()
+        self.start_empty()
+        self.assertEqual(len(self.spotify.plays()), 1)

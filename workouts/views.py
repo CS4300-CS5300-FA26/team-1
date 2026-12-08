@@ -5,7 +5,8 @@ session, set, exercise or template is a 404, never a 403 that confirms it exists
 CSRF-protected. Discarding or deleting something asks first: the request must carry confirmed=yes, which the
 confirmation dialog (JavaScript) or the confirmation page (no JavaScript) adds.
 """
-
+from spotify import config as spotify_config
+from spotify import services as spotify_services
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -52,6 +53,9 @@ from .models import (
 )
 
 HISTORY_PAGE_SIZE = 20
+# What happened to the music for the workout just started, shown on its logger. Holds the workout's id so the
+# result never shows on a different workout.
+WORKOUT_MUSIC_SESSION_KEY = 'logger_music'
 
 
 # --- Lookups that only ever find the signed-in user's rows -------------------------------------
@@ -199,16 +203,24 @@ def history(request):
 
 # --- Starting and ending a workout -------------------------------------------------------------
 
+def _start_music(request, session):
+    """Play a Spotify playlist for a newly started workout. The workout has already started whatever Spotify says."""
+    if spotify_config.is_configured():
+        music = spotify_services.start_workout_music(request.user, session.name)
+    else:
+        music = spotify_services.WorkoutMusic(spotify_services.MUSIC_NOT_LINKED)
+    request.session[WORKOUT_MUSIC_SESSION_KEY] = {**music.as_dict(), 'session_id': session.pk}
 
 def _start(request, name, **kwargs):
     if services.active_session(request.user) is None and throttle.acquire_workout_start(request.user.pk):
         messages.error(request, "You've started a lot of workouts in the last hour. Please try again later.")
         return redirect('workouts')
     session, created = services.start_session(request.user, name, **kwargs)
-    if not created:
+    if created:
+        _start_music(request, session)
+    else:
         messages.info(request, 'You already have a workout in progress. Finish or cancel it to start another.')
     return redirect('workout_session', session.pk)
-
 
 @login_required
 @require_POST
@@ -349,6 +361,9 @@ def session_detail(request, pk):
         show_date=not session.is_active,
         initial={'date': timezone.localtime(session.started_at).date()},
     )
+    music = request.session.get(WORKOUT_MUSIC_SESSION_KEY)
+    if not session.is_active or not isinstance(music, dict) or music.get('session_id') != session.pk:
+        music = None
     return render(
         request,
         'workouts/session.html',
@@ -360,6 +375,8 @@ def session_detail(request, pk):
             'details_form': details,
             'save_template_form': SaveAsTemplateForm(initial={'name': session.name}),
             'rest_choices': [(seconds, rest_label(seconds)) for seconds in REST_CHOICES],
+            'music': music,
+            'spotify_configured': spotify_config.is_configured(),
         },
     )
 
