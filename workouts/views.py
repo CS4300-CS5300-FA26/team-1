@@ -5,8 +5,7 @@ session, set, exercise or template is a 404, never a 403 that confirms it exists
 CSRF-protected. Discarding or deleting something asks first: the request must carry confirmed=yes, which the
 confirmation dialog (JavaScript) or the confirmation page (no JavaScript) adds.
 """
-from spotify import config as spotify_config
-from spotify import services as spotify_services
+
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -27,6 +26,9 @@ from plans.models import WeeklyPlan
 from plans.services import week_start_for
 from plans.starter import starter_plan
 from plans.views import WORKOUT_MUSIC_SESSION_KEY as TODAY_MUSIC_SESSION_KEY
+from spotify import config as spotify_config
+from spotify import services as spotify_services
+
 from . import services
 from .catalog import SOURCE_NOTICE
 from .forms import (
@@ -203,6 +205,7 @@ def history(request):
 
 # --- Starting and ending a workout -------------------------------------------------------------
 
+
 def _start_music(request, session, todays_plan=False):
     """Play a Spotify playlist for a newly started workout. The workout has already started whatever Spotify says.
 
@@ -227,6 +230,7 @@ def _start_music(request, session, todays_plan=False):
             request.session[TODAY_MUSIC_SESSION_KEY] = {**music, 'date': today}
     request.session[WORKOUT_MUSIC_SESSION_KEY] = {**music, 'session_id': session.pk}
 
+
 def _start(request, name, **kwargs):
     if services.active_session(request.user) is None and throttle.acquire_workout_start(request.user.pk):
         messages.error(request, "You've started a lot of workouts in the last hour. Please try again later.")
@@ -237,6 +241,7 @@ def _start(request, name, **kwargs):
     else:
         messages.info(request, 'You already have a workout in progress. Finish or cancel it to start another.')
     return redirect('workout_session', session.pk)
+
 
 @login_required
 @require_POST

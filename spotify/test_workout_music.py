@@ -226,6 +226,8 @@ class StartWorkoutMusicTests(WorkoutMusicTestCase):
         self.link()
         music = services.start_workout_music(self.user, 'Push').as_dict()
         self.assertNotIn('stored-access', repr(music))
+
+
 class LoggerStartsMusicTests(WorkoutMusicTestCase):
     """Starting a workout from the logger (/workouts/) plays music too, and shows the result on the logger."""
 
