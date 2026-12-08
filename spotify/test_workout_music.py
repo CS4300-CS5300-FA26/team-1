@@ -1,11 +1,16 @@
 """Playlist search, start playback, and the workout music rules (story: a workout playlist starts with the session)."""
 
-from datetime import timedelta
-from django.urls import reverse
+from datetime import date, timedelta
+from decimal import Decimal
+from unittest import mock
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
+
+from core.models import UserProfile
 
 from . import client, services
 from .models import SpotifyAccount
@@ -257,3 +262,44 @@ class LoggerStartsMusicTests(WorkoutMusicTestCase):
         self.start_empty()
         self.start_empty()
         self.assertEqual(len(self.spotify.plays()), 1)
+
+
+class TodaysWorkoutMusicIsNotStartedTwiceTests(WorkoutMusicTestCase):
+    """Today's Workout and the logger share today's music, so one workout never starts the playlist twice."""
+
+    def setUp(self):
+        super().setUp()
+        UserProfile.objects.create(
+            user=self.user,
+            onboarding_completed=True,
+            goal='build_muscle',
+            height_inches=70,
+            weight=Decimal('180'),
+            experience_level='beginner',
+            equipment=['dumbbells'],
+        )
+        # A Monday: every plan trains on Monday.
+        self.enterContext(mock.patch('django.utils.timezone.localdate', return_value=date(2026, 11, 16)))
+        self.client.force_login(self.user)
+        self.link()
+        self.client.get(reverse('this_week'))  # saves this week's plan
+
+    def test_log_this_workout_reuses_music_started_on_todays_workout(self):
+        self.client.post(reverse('start_workout'))
+        response = self.client.post(reverse('workout_start_today'), follow=True)
+        self.assertEqual(len(self.spotify.plays()), 1)
+        self.assertContains(response, 'Now playing on Spotify')
+
+    def test_todays_workout_shows_music_started_from_the_logger(self):
+        self.client.post(reverse('workout_start_today'))
+        response = self.client.get(reverse('workout'))
+        self.assertContains(response, 'Now playing on Spotify')
+        self.assertNotContains(response, "Start today's workout")
+        self.assertEqual(len(self.spotify.plays()), 1)
+
+    def test_music_that_could_not_play_is_tried_again(self):
+        self.spotify.play_error = 'no_device_once'
+        self.client.post(reverse('start_workout'))
+        response = self.client.post(reverse('workout_start_today'), follow=True)
+        self.assertEqual(len(self.spotify.plays()), 2)
+        self.assertContains(response, 'Now playing on Spotify')
