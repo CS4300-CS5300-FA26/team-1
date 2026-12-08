@@ -25,6 +25,9 @@ from core.models import UserProfile
 from plans.models import WeeklyPlan
 from plans.services import week_start_for
 from plans.starter import starter_plan
+from plans.views import WORKOUT_MUSIC_SESSION_KEY as TODAY_MUSIC_SESSION_KEY
+from spotify import config as spotify_config
+from spotify import services as spotify_services
 
 from . import services
 from .catalog import SOURCE_NOTICE
@@ -52,6 +55,9 @@ from .models import (
 )
 
 HISTORY_PAGE_SIZE = 20
+# What happened to the music for the workout just started, shown on its logger. Holds the workout's id so the
+# result never shows on a different workout.
+WORKOUT_MUSIC_SESSION_KEY = 'logger_music'
 
 
 # --- Lookups that only ever find the signed-in user's rows -------------------------------------
@@ -200,12 +206,39 @@ def history(request):
 # --- Starting and ending a workout -------------------------------------------------------------
 
 
+def _start_music(request, session, todays_plan=False):
+    """Play a Spotify playlist for a newly started workout. The workout has already started whatever Spotify says.
+
+    For today's planned workout, music already playing from "Start today's workout" on Today's Workout is reused
+    instead of being started again, and the result is shared back to that page so it doesn't offer to start it again.
+    """
+    today = timezone.localdate().isoformat()
+    shared = request.session.get(TODAY_MUSIC_SESSION_KEY) if todays_plan else None
+    if (
+        isinstance(shared, dict)
+        and shared.get('date') == today
+        and shared.get('state') == spotify_services.MUSIC_PLAYING
+    ):
+        music = {key: shared.get(key, '') for key in ('state', 'message', 'playlist_name', 'playlist_url')}
+    else:
+        if spotify_config.is_configured():
+            result = spotify_services.start_workout_music(request.user, session.name)
+        else:
+            result = spotify_services.WorkoutMusic(spotify_services.MUSIC_NOT_LINKED)
+        music = result.as_dict()
+        if todays_plan:
+            request.session[TODAY_MUSIC_SESSION_KEY] = {**music, 'date': today}
+    request.session[WORKOUT_MUSIC_SESSION_KEY] = {**music, 'session_id': session.pk}
+
+
 def _start(request, name, **kwargs):
     if services.active_session(request.user) is None and throttle.acquire_workout_start(request.user.pk):
         messages.error(request, "You've started a lot of workouts in the last hour. Please try again later.")
         return redirect('workouts')
     session, created = services.start_session(request.user, name, **kwargs)
-    if not created:
+    if created:
+        _start_music(request, session, todays_plan='plan_day' in kwargs)
+    else:
         messages.info(request, 'You already have a workout in progress. Finish or cancel it to start another.')
     return redirect('workout_session', session.pk)
 
@@ -349,6 +382,9 @@ def session_detail(request, pk):
         show_date=not session.is_active,
         initial={'date': timezone.localtime(session.started_at).date()},
     )
+    music = request.session.get(WORKOUT_MUSIC_SESSION_KEY)
+    if not session.is_active or not isinstance(music, dict) or music.get('session_id') != session.pk:
+        music = None
     return render(
         request,
         'workouts/session.html',
@@ -360,6 +396,8 @@ def session_detail(request, pk):
             'details_form': details,
             'save_template_form': SaveAsTemplateForm(initial={'name': session.name}),
             'rest_choices': [(seconds, rest_label(seconds)) for seconds in REST_CHOICES],
+            'music': music,
+            'spotify_configured': spotify_config.is_configured(),
         },
     )
 
